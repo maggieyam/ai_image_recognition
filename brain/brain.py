@@ -58,8 +58,9 @@ class Brain:
         if this machine has one. voice: which of networks/voices.py it
         speaks in, by name; None for the usual one.
         """
-        # Florence-2 and CLIP are safe to run from several threads at once;
-        # Qwen isn't, so everything that uses it takes turns (SharedQwen).
+        # Florence-2 and CLIP can be called from several threads at once: they
+        # take turns on the GPU themselves (networks/gpu.py). Qwen can't, so
+        # everything that uses it takes turns (SharedQwen).
         florence, clip, qwen = Florence(), Clip(), Qwen()
         self.clip = clip
         self.qwen = SharedQwen(qwen)

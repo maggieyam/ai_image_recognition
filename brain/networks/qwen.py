@@ -4,13 +4,14 @@ everything the brain says ask it questions, so it's loaded once. llama.cpp
 has a single context, so callers take turns (SharedQwen).
 """
 import json
-import platform
 import queue
 import threading
 import time
 from contextlib import contextmanager
 
-from llama_cpp import Llama
+from llama_cpp import Llama, llama_supports_gpu_offload
+
+from brain.networks import gpu
 
 # 4-bit GGUF, the format planned for the Jetson. 0.5B was tried first and
 # could not follow the story seed format (too many characters, no conflict).
@@ -25,16 +26,21 @@ WAIT_STEP = 0.1
 
 class Qwen:
     def __init__(self):
-        # Offload every layer when llama.cpp has a GPU backend (e.g. CUDA on the
-        # Jetson). Not on Intel Macs: Metal on their AMD GPUs returns garbage.
-        intel_mac = platform.system() == "Darwin" and platform.machine() == "x86_64"
+        gpu.find()  # raises NoGPU if there's none
         self.llm = Llama.from_pretrained(
             MODEL_REPO,
             MODEL_FILE,
             n_ctx=2048,
-            n_gpu_layers=0 if intel_mac else -1,
+            n_gpu_layers=-1,  # every layer on the GPU
             verbose=False,
         )
+        # Built without a GPU backend, llama.cpp ignores n_gpu_layers and uses
+        # the CPU. Checked after loading, as asking first prints pages of logs.
+        if not llama_supports_gpu_offload():
+            raise gpu.NoGPU(
+                "llama.cpp was built without GPU support. On NVIDIA, reinstall llama-cpp-python with "
+                'CMAKE_ARGS="-DGGML_CUDA=on" (see the README).'
+            )
 
     def ask(self, messages, schema, temperature, max_tokens):
         """Qwen's reply as a dict matching the JSON schema, or None if cut off."""

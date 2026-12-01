@@ -28,9 +28,31 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open http://127.0.0.1:8000. Installing compiles llama.cpp, which takes a few minutes, and the first run downloads about 2.3 GB of model weights. A GPU is used if you have one.
+Open http://127.0.0.1:8000. Installing compiles llama.cpp, which takes a few minutes, and the first run downloads about 2.3 GB of model weights.
+**It needs a GPU**: a Mac with Apple silicon, or an NVIDIA GPU with CUDA. Without one it stops as it starts and says why. Two small models are exceptions: YuNet always runs on the CPU, and Piper does on a Mac. Intel Macs aren't supported.
 
-> **Intel Mac:** `requirements.txt` pins `transformers<5` and `numpy<2`, because PyTorch's last build for Intel Macs is 2.2.2.
+Use Python 3.10, which is also what JetPack 6 has. ONNX Runtime has no build for Python 3.15 yet.
+
+### On a Jetson
+
+> These steps haven't been tried on a Jetson yet. They're for an **Orin Nano with JetPack 6**. The original Jetson Nano can't run the app: its last JetPack is 4.6, whose PyTorch builds are for Python 3.6, too old for these models.
+
+PyTorch, ONNX Runtime and llama.cpp each need a build with CUDA, and the usual ones don't have it. The first two come from the Jetson AI Lab's package index (this one is for CUDA 12.6); pick versions of both made for your JetPack.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+INDEX=https://pypi.jetson-ai-lab.io/jp6/cu126
+pip install --index-url $INDEX torch
+CMAKE_ARGS="-DGGML_CUDA=on" pip install --no-cache-dir --no-binary llama-cpp-python llama-cpp-python
+pip install -r requirements.txt
+pip uninstall -y onnxruntime && pip install --force-reinstall --no-deps --index-url $INDEX onnxruntime-gpu
+```
+
+Check that this prints `True` and a list with `CUDAExecutionProvider` in it:
+
+```bash
+python -c "import torch, onnxruntime as o; print(torch.cuda.is_available(), o.get_available_providers())"
+```
 
 To serve it to other people, use gunicorn with one worker, since each worker loads its own copy of the models:
 
@@ -74,7 +96,8 @@ brain/
   workspace.py                             what the brain has in mind about one picture
   faculty.py                               what every faculty looks like, and running them in turn
   brain.py                                 loads the networks, lists the faculties
-  networks/                                the models, each loaded once; voices.py lists the voices
+  networks/                                the models, each loaded once; gpu.py picks the GPU they run
+                                           on, voices.py lists the voices
   perception/    sight.py  faces.py        what's in the picture, who, and how they look
   affect/        mood.py                   how the picture makes the app feel
   language/      speech.py  sentences.py   putting what it has to say into words

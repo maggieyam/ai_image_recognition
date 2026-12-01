@@ -3,36 +3,43 @@ import torch
 from huggingface_hub import hf_hub_download
 from transformers import CLIPModel, CLIPProcessor
 
-from brain.networks import MODELS_DIR
+from brain.networks import MODELS_DIR, gpu
 
 CLIP_ID = "openai/clip-vit-base-patch32"
 CLIP_LOCAL_DIR = MODELS_DIR / "clip-vit-base-patch32"
 
 
 class Clip:
-    def __init__(self, device=None):
-        """device: "cuda", "cpu", or None (auto-detect)."""
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    """
+    The model runs on the GPU. The vectors it gives are ordinary full-precision
+    ones off the GPU, so comparing them (a few small products) needs no lock.
+    """
+
+    def __init__(self):
+        self.device = gpu.find()
         self.processor = CLIPProcessor.from_pretrained(CLIP_ID)
         self.model = CLIPModel.from_pretrained(
-            _weights_source(CLIP_ID, CLIPModel, CLIP_LOCAL_DIR)
+            _weights_source(CLIP_ID, CLIPModel, CLIP_LOCAL_DIR), dtype=gpu.DTYPE
         ).to(self.device)
         self.model.eval()
+        self.scale = self.model.logit_scale.exp().item()
 
     def image_vector(self, image):
         """The unit CLIP embedding of a PIL image."""
-        inputs = self.processor(images=image, return_tensors="pt").to(self.device)
-        with torch.no_grad():
-            image_vec = _embedding(self.model.get_image_features(**inputs))[0]
+        pixels = self.processor(images=image, return_tensors="pt")["pixel_values"]
+        with gpu.LOCK, torch.no_grad():
+            pixels = pixels.to(self.device, gpu.DTYPE)
+            image_vec = _embedding(self.model.get_image_features(pixel_values=pixels))[0].float().cpu()
         return image_vec / image_vec.norm()
 
     def text_vectors(self, texts):
         """The unit CLIP embedding of each text, one row per text."""
         inputs = self.processor(
             text=texts, return_tensors="pt", padding=True, truncation=True
-        ).to(self.device)
-        with torch.no_grad():
-            text_vecs = _embedding(self.model.get_text_features(**inputs))
+        )
+        with gpu.LOCK, torch.no_grad():
+            inputs = inputs.to(self.device)
+            text_vecs = _embedding(self.model.get_text_features(**inputs)).float().cpu()
         return text_vecs / text_vecs.norm(dim=-1, keepdim=True)
 
     def match(self, image_vec, texts):
@@ -48,9 +55,7 @@ class Clip:
         one unit vector per label: the labels compared with each other, as
         CLIP was trained to compare them, so they add up to 1.
         """
-        with torch.no_grad():
-            logits = self.model.logit_scale.exp() * label_vecs @ image_vec
-            return logits.softmax(dim=0)
+        return (self.scale * label_vecs @ image_vec).softmax(dim=0)
 
 
 def _torch_can_load_bin():

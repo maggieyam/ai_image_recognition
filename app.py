@@ -14,7 +14,7 @@ from senses import eye
 # Bound on the description the page sends back, to keep prompts small.
 MAX_DESCRIPTION = 2000  # detailed descriptions run to about 700 characters
 IDEA_SECONDS = 60 * 60  # how long a planned idea can still be written
-MAX_SPOKEN = 1000  # characters said out loud at a time; everything said about a picture runs to about 600
+MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anything longer
 
 app = Flask(__name__, template_folder="web")
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16MB uploads
@@ -40,8 +40,10 @@ signer = URLSafeTimedSerializer(os.environ.get("SECRET_KEY") or os.urandom(32))
 
 @app.get("/")
 def index():
-    # The page only offers to speak out loud when there's a mouth to do it with.
-    response = app.make_response(render_template("index.html", speaks=brain.mouth is not None))
+    # The page only offers Text and Voice to choose from when there's a mouth to speak with.
+    response = app.make_response(render_template(
+        "index.html", speaks=brain.mouth is not None, max_spoken=MAX_SPOKEN
+    ))
     # Always fetch the current page: a cached copy talks to the server in an
     # outdated way after an update.
     response.headers["Cache-Control"] = "no-store"
@@ -169,7 +171,7 @@ def story_write():
 
 
 @app.post("/speak")
-@limiter.limit("40 per minute; 400 per day")  # up to four things are said about each picture
+@limiter.limit("40 per minute; 400 per day")  # up to four things are said about each picture, and one or two per story
 def speak():
     """
     The user would like to hear this out loud: a hint, which the brain takes
@@ -181,6 +183,12 @@ def speak():
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_SPOKEN:
         return jsonify(error="There's nothing to say out loud."), 400
     return jsonify(aloud=brain.say_aloud(text.strip()))
+
+
+@app.get("/speaking")
+def speaking():
+    """Whether something is being said out loud. The page asks often, to know when to offer to stop it."""
+    return jsonify(speaking=brain.talking())
 
 
 @app.post("/hush")

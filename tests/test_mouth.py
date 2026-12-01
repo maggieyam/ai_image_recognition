@@ -1,5 +1,6 @@
 import sys
 import threading
+import time
 import types
 
 import pytest
@@ -71,6 +72,54 @@ def test_a_hush_stops_it_mid_word_and_drops_what_was_waiting():
     lips.say([("A new picture.", 22050)])
     speaker.heard(1)
     assert speaker.played == [("I saw", 22050), ("A new picture.", 22050)]
+
+
+def quiet(lips):
+    """Wait until the mouth says it's no longer talking."""
+    deadline = time.monotonic() + WAIT
+    while lips.talking() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return not lips.talking()
+
+
+def test_its_talking_until_the_last_thing_has_been_said():
+    speaker = FakeSpeaker()
+    lips = Mouth(speaker)
+    assert not lips.talking()
+    lips.say([("I saw a cat.", 22050)])
+    lips.say([("It looks happy.", 22050)])
+    assert lips.talking()  # even before there's any sound
+    speaker.heard(1)
+    speaker.finish.set()
+    speaker.heard(1)
+    assert lips.talking()
+    speaker.finish.set()
+    assert quiet(lips)
+
+
+def test_a_hush_ends_its_talking_at_once_without_miscounting_what_comes_next():
+    speaker = FakeSpeaker()
+    lips = Mouth(speaker)
+    lips.say([("I saw", 22050)])
+    lips.say([("a cat.", 22050)])
+    speaker.heard(1)
+    lips.hush()
+    assert not lips.talking()
+    lips.say([("A new picture.", 22050)])
+    speaker.heard(1)  # so what was hushed has been dropped by now
+    assert lips.talking()
+    speaker.finish.set()
+    assert quiet(lips)
+
+
+def test_its_not_still_talking_after_something_that_couldnt_be_said():
+    def broken():
+        raise RuntimeError("the voice failed")
+        yield
+
+    lips = Mouth(FakeSpeaker())
+    lips.say(broken())
+    assert quiet(lips)
 
 
 def test_something_that_cant_be_said_doesnt_silence_what_follows():

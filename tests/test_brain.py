@@ -105,6 +105,9 @@ class FakeMouth:
     def say(self, sounds):
         self.said.append(sounds)
 
+    def talking(self):
+        return len(self.said) > self.hushed
+
     def hush(self):
         self.hushed += 1
 
@@ -115,11 +118,12 @@ def test_with_a_mouth_the_brain_says_things_out_loud_in_its_voice_and_can_be_hus
     assert brain.say_aloud("I saw a man.") is True
     (sounds,) = brain.mouth.said
     assert list(sounds) == [("the sound of 'I saw a man.'", 22050)]
+    assert brain.talking() is True
     brain.hush()
-    assert brain.mouth.hushed == 1
+    assert brain.mouth.hushed == 1 and brain.talking() is False
 
 
 def test_without_a_mouth_the_brain_says_nothing_out_loud():
     brain = brain_with(faces=[])
-    assert brain.say_aloud("I saw a man.") is False
+    assert brain.say_aloud("I saw a man.") is False and brain.talking() is False
     brain.hush()  # nothing to stop

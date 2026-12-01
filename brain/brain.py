@@ -92,6 +92,10 @@ class Brain:
         self.mouth.say(self.voicebox.sounds(text))
         return True
 
+    def talking(self):
+        """Whether the brain is saying something out loud, or about to."""
+        return bool(self.mouth) and self.mouth.talking()
+
     def hush(self):
         """Stop talking, mid-word, and drop what was still to be said."""
         if self.mouth:

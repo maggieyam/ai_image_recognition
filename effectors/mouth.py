@@ -34,6 +34,7 @@ class Mouth:
         self.waiting = queue.Queue()
         # Goes up at each hush: anything queued before it is never said.
         self.hushes = 0
+        self.unsaid = 0  # things being said or waiting to be, since the last hush
         self.lock = threading.Lock()
         threading.Thread(target=self._speak, daemon=True).start()
 
@@ -43,12 +44,19 @@ class Mouth:
         sounds: (samples, rate) one after another; a generator is only run
         when its turn comes, so the sound can be made while the last is said.
         """
-        self.waiting.put((self.hushes, sounds))
+        with self.lock:
+            self.unsaid += 1
+            self.waiting.put((self.hushes, sounds))
+
+    def talking(self):
+        """Whether it's saying something, or about to."""
+        return self.unsaid > 0
 
     def hush(self):
         """Stop mid-word, and drop everything still waiting to be said."""
         with self.lock:
             self.hushes += 1
+            self.unsaid = 0
             self.speaker.stop()
 
     def _speak(self):
@@ -64,3 +72,7 @@ class Mouth:
                     self.speaker.wait()
             except Exception:  # one thing that can't be said doesn't silence the rest
                 log.exception("couldn't say something out loud")
+            finally:
+                with self.lock:
+                    if hushes == self.hushes:  # a hush has already taken it off the count
+                        self.unsaid -= 1

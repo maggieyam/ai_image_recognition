@@ -3,32 +3,31 @@ import threading
 import time
 import types
 
+import numpy as np
 import pytest
 
 from effectors import mouth
-from effectors.mouth import Mouth
+from effectors.mouth import PIECE, Mouth, Speaker
 
 WAIT = 5  # seconds a test waits for the mouth's thread before giving up
 
 
 class FakeSpeaker:
-    """Stands in for sounddevice: notes what it's asked to play, and each sound lasts until let go."""
+    """Notes what it's asked to play, and each sound lasts until let go or hushed."""
 
     def __init__(self):
-        self.played, self.stopped = [], 0
+        self.played, self.threads, self.stopped = [], set(), 0
         self.started, self.finish = threading.Semaphore(0), threading.Event()
 
-    def play(self, samples, rate):
+    def play(self, samples, rate, going):
         self.played.append((samples, rate))
+        self.threads.add(threading.current_thread())
         self.finish.clear()
         self.started.release()
-
-    def wait(self):
-        self.finish.wait(WAIT)
-
-    def stop(self):
-        self.stopped += 1
-        self.finish.set()
+        deadline = time.monotonic() + WAIT
+        while going() and not self.finish.wait(0.005) and time.monotonic() < deadline:
+            pass
+        self.stopped += not going()
 
     def heard(self, sounds):
         """Wait until `sounds` more sounds have started playing."""
@@ -68,10 +67,86 @@ def test_a_hush_stops_it_mid_word_and_drops_what_was_waiting():
     lips.say([("It looks happy.", 22050)])
     speaker.heard(1)
     lips.hush()
-    assert speaker.stopped == 1
     lips.say([("A new picture.", 22050)])
     speaker.heard(1)
+    assert speaker.stopped == 1
     assert speaker.played == [("I saw", 22050), ("A new picture.", 22050)]
+    assert speaker.threads == {lips.thread}  # never the one that hushed it
+
+
+def test_whats_hushed_before_its_turn_is_never_made_into_sound():
+    made = []
+
+    def sounds():
+        made.append("a cat.")
+        yield "a cat.", 22050
+
+    speaker = FakeSpeaker()
+    lips = Mouth(speaker)
+    lips.say([("I saw", 22050)])
+    lips.say(sounds())
+    speaker.heard(1)
+    lips.hush()
+    lips.say([("A new picture.", 22050)])
+    speaker.heard(1)
+    assert made == []
+
+
+def test_closed_it_stops_mid_word_and_is_done_with_the_speaker():
+    speaker = FakeSpeaker()
+    lips = Mouth(speaker)
+    lips.say([("I saw", 22050), ("a cat.", 22050)])
+    speaker.heard(1)
+    lips.close()
+    assert not lips.thread.is_alive()
+    assert speaker.stopped == 1 and speaker.played == [("I saw", 22050)]
+
+
+class FakeStream:
+    """A sounddevice OutputStream that notes what's done to it."""
+
+    def __init__(self, **settings):
+        self.settings, self.done, self.heard = settings, [], []
+
+    def __enter__(self):
+        self.done.append("start")
+        return self
+
+    def __exit__(self, *exc):
+        self.done += ["stop", "close"]
+
+    def write(self, samples):
+        self.heard.extend(samples)
+
+    def abort(self):
+        self.done.append("abort")
+
+
+def play(samples, going):
+    streams = []
+
+    def output_stream(**settings):
+        streams.append(FakeStream(**settings))
+        return streams[-1]
+
+    Speaker(types.SimpleNamespace(OutputStream=output_stream)).play(samples, 1000, going)
+    (stream,) = streams
+    return stream
+
+
+def test_the_speaker_plays_every_sample_in_the_sounds_own_format():
+    samples = np.arange(1234, dtype=np.int16)  # not a whole number of pieces
+    stream = play(samples, going=lambda: True)
+    assert stream.heard == samples.tolist()
+    assert stream.settings == {"samplerate": 1000, "channels": 1, "dtype": np.int16}
+    assert stream.done == ["start", "stop", "close"]
+
+
+def test_the_speaker_stops_within_a_piece_of_a_hush_and_still_closes():
+    answers = iter([True, True, False])
+    stream = play(np.zeros(1000, dtype=np.float32), going=lambda: next(answers))
+    assert len(stream.heard) == 2 * int(1000 * PIECE)
+    assert stream.done == ["start", "abort", "stop", "close"]
 
 
 def quiet(lips):
@@ -155,4 +230,8 @@ def test_a_machine_with_no_speaker_has_no_mouth(monkeypatch):
 def test_a_machine_with_a_speaker_has_a_mouth_that_plays_through_it(monkeypatch):
     fake = types.SimpleNamespace(PortAudioError=Exception, query_devices=lambda kind: {"name": "Speakers"})
     monkeypatch.setitem(sys.modules, "sounddevice", fake)
-    assert mouth.find().speaker is fake
+    closing = []
+    monkeypatch.setattr(mouth.atexit, "register", closing.append)
+    found = mouth.find()
+    assert found.speaker.sounddevice is fake
+    assert closing == [found.close]  # as the app quits

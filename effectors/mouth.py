@@ -5,12 +5,21 @@ language.
 
 Saying something takes as long as it sounds, so nobody waits for the mouth:
 what's to be said queues up and is said in order, on a thread of its own.
+
+Only that thread touches the speaker. PortAudio, which plays the sound, isn't
+safe to use on one sound from two threads: when a hush stopped it as the thread
+playing it closed it, PortAudio reported err='-50' on a Mac, and could have used
+memory it had already freed. So a hush only leaves word, and the thread stops.
 """
+import atexit
 import logging
 import queue
 import threading
 
 log = logging.getLogger(__name__)
+
+PIECE = 0.05  # seconds of sound played at a time, between checks for a hush
+CLOSE_SECONDS = 2  # how long the app, as it quits, waits for the mouth to stop
 
 
 def find():
@@ -24,19 +33,45 @@ def find():
         sounddevice.query_devices(kind="output")
     except (sounddevice.PortAudioError, ValueError):  # no output device
         return None
-    return Mouth(sounddevice)
+    mouth = Mouth(Speaker(sounddevice))
+    # Exit handlers run last one first, so this is before sounddevice's, which
+    # shuts PortAudio down: it mustn't while the mouth is still using it.
+    atexit.register(mouth.close)
+    return mouth
+
+
+class Speaker:
+    """This machine's speaker, played through sounddevice."""
+
+    def __init__(self, sounddevice):
+        self.sounddevice = sounddevice
+
+    def play(self, samples, rate, going):
+        """
+        Play a sound (mono) to its end, or until going() is false. All of it,
+        from opening to closing, is done on the thread that calls this.
+        """
+        piece = max(1, int(rate * PIECE))
+        # Leaving the "with" plays what's been written to its end (unless aborted), and closes.
+        with self.sounddevice.OutputStream(samplerate=rate, channels=1, dtype=samples.dtype) as stream:
+            for start in range(0, len(samples), piece):
+                if not going():
+                    stream.abort()  # at once, without playing what's been written
+                    return
+                stream.write(samples[start : start + piece])
 
 
 class Mouth:
     def __init__(self, speaker):
-        """speaker: what plays the sound, with sounddevice's play(), wait() and stop()."""
+        """speaker: what plays the sound, with Speaker's play()."""
         self.speaker = speaker
         self.waiting = queue.Queue()
         # Goes up at each hush: anything queued before it is never said.
         self.hushes = 0
         self.unsaid = 0  # things being said or waiting to be, since the last hush
-        self.lock = threading.Lock()
-        threading.Thread(target=self._speak, daemon=True).start()
+        self.lock = threading.Lock()  # held to change the two counts above
+        self.thread = threading.Thread(target=self._speak, daemon=True)
+        self.thread.start()
 
     def say(self, sounds):
         """
@@ -53,26 +88,35 @@ class Mouth:
         return self.unsaid > 0
 
     def hush(self):
-        """Stop mid-word, and drop everything still waiting to be said."""
+        """Stop mid-word, and drop everything still waiting to be said. Doesn't wait for the sound to stop."""
         with self.lock:
             self.hushes += 1
             self.unsaid = 0
-            self.speaker.stop()
+
+    def close(self):
+        """Hush for good, and wait until the speaker is no longer in use."""
+        self.hush()
+        self.waiting.put(None)
+        self.thread.join(CLOSE_SECONDS)
 
     def _speak(self):
-        while True:
-            hushes, sounds = self.waiting.get()
-            try:
-                for samples, rate in sounds:
-                    # Under the lock, so a hush can't land between the check and the sound.
-                    with self.lock:
-                        if hushes != self.hushes:
-                            break
-                        self.speaker.play(samples, rate)
-                    self.speaker.wait()
-            except Exception:  # one thing that can't be said doesn't silence the rest
-                log.exception("couldn't say something out loud")
-            finally:
-                with self.lock:
-                    if hushes == self.hushes:  # a hush has already taken it off the count
-                        self.unsaid -= 1
+        while (item := self.waiting.get()) is not None:
+            self._say(*item)
+
+    def _say(self, hushes, sounds):
+        def going():
+            return hushes == self.hushes  # no hush since it was queued
+
+        try:
+            # Checked before each sound is made too: making one takes a while.
+            sounds = iter(sounds)
+            while going() and (sound := next(sounds, None)) is not None:
+                samples, rate = sound
+                if going():
+                    self.speaker.play(samples, rate, going)
+        except Exception:  # one thing that can't be said doesn't silence the rest
+            log.exception("couldn't say something out loud")
+        finally:
+            with self.lock:
+                if going():  # otherwise a hush has already taken it off the count
+                    self.unsaid -= 1

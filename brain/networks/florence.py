@@ -2,6 +2,8 @@
 import torch
 from transformers import AutoProcessor, Florence2ForConditionalGeneration
 
+from brain.networks import gpu
+
 # Replaced BLIP-base: about the same size, but its detailed descriptions say
 # what's actually in the picture, where BLIP often guessed a film title.
 FLORENCE_ID = "florence-community/Florence-2-base"
@@ -11,11 +13,10 @@ DETECT_TOKENS = 512
 
 
 class Florence:
-    def __init__(self, device=None):
-        """device: "cuda", "cpu", or None (auto-detect)."""
-        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    def __init__(self):
+        self.device = gpu.find()
         self.processor = AutoProcessor.from_pretrained(FLORENCE_ID)
-        self.model = Florence2ForConditionalGeneration.from_pretrained(FLORENCE_ID).to(self.device)
+        self.model = Florence2ForConditionalGeneration.from_pretrained(FLORENCE_ID, dtype=gpu.DTYPE).to(self.device)
         self.model.eval()
 
     def describe(self, image):
@@ -38,9 +39,11 @@ class Florence:
 
     def _generate(self, image, task, max_new_tokens, parse=False):
         """Florence-2's output for a task: text, or with `parse`, its parsed result (boxes)."""
-        inputs = self.processor(text=task, images=image, return_tensors="pt").to(self.device)
-        with torch.no_grad():
-            out = self.model.generate(**inputs, max_new_tokens=max_new_tokens)
+        inputs = self.processor(text=task, images=image, return_tensors="pt")
+        with gpu.LOCK, torch.no_grad():
+            # The dtype is only for the picture; the task's token ids stay whole numbers.
+            inputs = inputs.to(self.device, gpu.DTYPE)
+            out = self.model.generate(**inputs, max_new_tokens=max_new_tokens).cpu()
         if not parse:
             return self.processor.decode(out[0], skip_special_tokens=True).strip()
         raw = self.processor.batch_decode(out, skip_special_tokens=False)[0]

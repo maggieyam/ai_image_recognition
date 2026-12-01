@@ -1,12 +1,8 @@
 torch
-# Intel Macs top out at torch 2.2.2: transformers 5 needs torch >= 2.5, and
-# torch 2.2.2 was built against numpy 1.x. 4.56 is the first with Florence-2.
-transformers>=4.56,<5; platform_system == "Darwin" and platform_machine == "x86_64"
-transformers>=4.56; platform_system != "Darwin" or platform_machine != "x86_64"
-numpy<2; platform_system == "Darwin" and platform_machine == "x86_64"
-numpy; platform_system != "Darwin" or platform_machine != "x86_64"
+transformers>=4.56  # the first with Florence-2
+numpy
 Pillow
-llama-cpp-python  # builds llama.cpp from source on install
+llama-cpp-python  # builds llama.cpp from source on install: with Metal on a Mac, but CUDA needs a setting (README)
 flask
 flask-limiter
 gunicorn

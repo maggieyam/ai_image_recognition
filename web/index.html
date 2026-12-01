@@ -24,6 +24,9 @@
   button.go:disabled { opacity:.6; cursor:wait; }
   #preview { display:none; max-width:100%; max-height:320px; border-radius:8px; margin-bottom:12px; }
   #result:empty { display:none; }
+  /* Room below to scroll it up into view (showResult) before its words have arrived, clear of the bar. */
+  #result { scroll-margin-top:72px; margin-bottom:70vh; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior:smooth; } }
   .caption { font-size:18px; }
   .err { color:var(--no); }
   .muted { color:var(--muted); font-size:13px; }
@@ -34,7 +37,19 @@
   .chip[aria-pressed=true] { border-color:var(--accent); background:var(--accent); color:#fff; }
   .chip .pct { opacity:.7; margin-left:4px; }
   .say { margin:14px 0 0; }
-  .aloud { margin-top:12px; }
+  /* The Text and Voice switches: in reach however far down the page you are. */
+  .bar { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+         padding:8px 0; margin-bottom:8px; background:var(--bg); }
+  .switch, .stop { padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:var(--line);
+                   color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
+  .switch { min-width:92px; }
+  .switch[aria-pressed=true] { border-color:var(--accent); background:var(--accent); color:#fff; }
+  .switch[aria-pressed=true]::before { content:"✓ "; }
+  .stop { margin-left:auto; border-color:var(--no); background:transparent; color:var(--no); }
+  #notice { flex-basis:100%; }
+  #notice:empty { display:none; }
+  /* With Text off, the words are hidden, but not errors, what the app is doing, or the choices. */
+  .no-text :is(.caption, .say, .brainstorm, .idea .tag, .idea.written):not(.thinking, .err) { display:none; }
   /* What the app is doing before its next sentence, e.g. "Letting it sink in…". */
   .thinking { color:var(--muted); animation:pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity:.35; } }
@@ -65,6 +80,15 @@
   <h1>Image Recognizer</h1>
   <p class="sub">Upload or paste an image and get a short description of what's in it.</p>
 
+  {% if speaks %}
+  <div class="bar" id="bar">
+    <button type="button" class="switch" id="text" aria-pressed="true">Text</button>
+    <button type="button" class="switch" id="voice" aria-pressed="false">Voice</button>
+    <button type="button" class="stop" id="stop" hidden>Stop talking</button>
+    <div class="err" id="notice" role="status"></div>
+  </div>
+  {% endif %}
+
   <form id="form" class="card">
     <div class="field">
       <input type="file" id="file" name="file" accept="image/*">
@@ -75,10 +99,7 @@
 
     <button class="go" id="go" type="submit">Describe image</button>
     {% if speaks %}
-    <div class="aloud">
-      <button type="button" class="chip" id="aloud" aria-pressed="false">Speak out loud</button>
-      <div class="hint">Says it through the speaker of the computer this app runs on.</div>
-    </div>
+    <div class="hint" id="voice-hint">The voice comes out of the computer this app runs on.</div>
     {% endif %}
   </form>
 
@@ -133,30 +154,177 @@ async function shrink(file) {
 // brainstorming sends it again, with its description.
 const SECTIONS = ["saw", "feelings", "i_feel", "story_intention"];
 
-// Speaking out loud. The button is only on the page when the computer the app
-// runs on has a speaker, and pressing it is a hint to the app: while it's
-// pressed, each thing the app says is also said through that speaker (not
-// this device's). Pressed when the app has already spoken, it says what's on
-// the page so far; released, it stops mid-word.
-const aloud = $("aloud");
-const speaksAloud = () => aloud?.getAttribute("aria-pressed") === "true";
-const sayAloud = (text) => { if (text) post("/speak", { text }).catch(() => {}); };
-const hush = () => post("/hush", {}).catch(() => {});
-// What the app has said so far, without the statuses shown while it thinks.
-const saidSoFar = () => SECTIONS.map($)
-  .filter((el) => el && !el.hidden && !el.classList.contains("thinking"))
-  .map((el) => el.textContent).join(" ");
-if (aloud) aloud.onclick = () => {
-  const on = !speaksAloud();
-  aloud.setAttribute("aria-pressed", on);
-  if (on) sayAloud(saidSoFar()); else hush();
-};
+// Text and Voice: how the app tells the user things, either or both, switched
+// at any time. Text shows or hides the words. Voice says them through the
+// speaker of the computer the app runs on (not this device's): switched on, it
+// starts with what the app has said so far; switched off, it stops mid-word.
+// The switches are only on the page when that computer has a speaker; without
+// them (null), everything is text.
+let text = $("text"), voice = $("voice");
+const MAX_SPOKEN = {{ max_spoken }};  // characters the app says per request
+let told = { picture: [], stories: [] };  // what the app has said, for Voice to start from or say again
+let describing = false;
+let stopped = false;  // by "Stop talking": nothing more is said until the user asks for something
+let talking = false;  // the speaker is, as far as we know
+let turn = 0;         // goes up at each stop: what was to be said before it isn't
+let news = 0;         // goes up when we speak or stop, so an older answer to "is it talking?" is ignored
+let watching = false;
+
+const isOn = (button) => button?.getAttribute("aria-pressed") === "true";
+const textOn = () => !text || isOn(text);
+
+function showButtons() {
+  $("go").disabled = describing;
+  $("go").textContent = describing ? "Describing…" : "Describe image";
+  if ($("stop")) $("stop").hidden = !talking;
+  if ($("again")) $("again").hidden = !isOn(voice) || talking || describing || !told.picture.length;
+}
+
+function notify(message) {
+  if (!$("bar")) return;
+  $("notice").textContent = message;
+  $("bar").hidden = !voice && !message;  // without switches, it's only there for the message
+}
+
+// Scroll to the result if it's below the window, or has too little of it to be
+// read in: under a tall picture, it'd otherwise look like nothing happened.
+function showResult() {
+  const { top, height } = result.getBoundingClientRect();
+  if (height && top > innerHeight * 0.6) result.scrollIntoView();
+}
+
+function switchText(on) {
+  text?.setAttribute("aria-pressed", on);
+  document.body.classList.toggle("no-text", !textOn());
+}
+
+function switchVoice(on) {
+  voice.setAttribute("aria-pressed", on);
+  if (on) sayAgain(); else hush();
+  showButtons();
+}
+
+// With both off, the user would get no answer, so they're asked to pick first.
+function canAnswer() {
+  const can = textOn() || isOn(voice);
+  notify(can ? "" : "Turn on Text or Voice first.");
+  return can;
+}
+
+// Something the app says, about the "picture" or in its "stories": text that's
+// already on the page, and is said too if Voice is on.
+function tell(about, words) {
+  told[about].push(words);
+  say([words]);
+}
+
+function say(texts) {
+  if (isOn(voice) && !stopped) pieces(texts).forEach(sayAloud);
+}
+
+function sayAgain() {
+  if (talking) hush();
+  stopped = false;
+  say([...told.picture, ...told.stories]);
+}
+
+// `texts` as one, cut into pieces short enough to say, between sentences if possible.
+function pieces(texts) {
+  const cut = [];
+  let rest = texts.join(" ").trim();
+  while (rest.length > MAX_SPOKEN) {
+    const head = rest.slice(0, MAX_SPOKEN);
+    const sentence = Math.max(...[". ", "! ", "? "].map((end) => head.lastIndexOf(end))) + 1;
+    const end = sentence || Math.max(head.lastIndexOf(" "), 0) || MAX_SPOKEN;
+    cut.push(rest.slice(0, end));
+    rest = rest.slice(end).trim();
+  }
+  return rest ? [...cut, rest] : cut;
+}
+
+// Ask the app whether it's still talking until it isn't: only it knows when the sound ends.
+async function watch() {
+  if (watching || !voice) return;
+  watching = true;
+  do {
+    const before = news;
+    let now = false;  // if the app can't be reached, there's nothing to stop
+    try { now = (await (await fetch("/speaking")).json()).speaking === true; } catch {}
+    if (before === news) { talking = now; showButtons(); }
+    if (talking) await new Promise((resolve) => setTimeout(resolve, 400));
+  } while (talking);
+  watching = false;
+}
+
+// Requests to speak and stop go one at a time, so things are said in order
+// and nothing sent before a stop arrives after it.
+let line = Promise.resolve();
+const inLine = (job) => (line = line.then(job).catch(() => {}));
+
+// Say `words` after what's already being said. If they can't be, they're there
+// to read instead, and what was to follow them isn't said either.
+function sayAloud(words) {
+  const mine = turn;
+  inLine(async () => {
+    if (mine !== turn) return;
+    let reason = "";
+    try {
+      const { aloud } = await post("/speak", { text: words });
+      if (aloud) {
+        news++;
+        if (mine === turn) { talking = true; showButtons(); }
+        watch();
+        return;
+      }
+      noVoice();
+    } catch (err) {
+      if (mine !== turn) return;
+      turn++;
+      reason = ` ${err.message}`;
+    }
+    switchText(true);
+    notify(`I couldn't say that out loud, so it's in text.${reason}`);
+  });
+}
+
+function hush() {
+  turn++;
+  // If this fails, it's still talking, and "Stop talking" is still there.
+  inLine(async () => {
+    try {
+      await post("/hush", {});
+      news++; talking = false;
+    } catch (err) {
+      notify(`I couldn't stop talking. ${err.message}`);
+    }
+    showButtons();
+  });
+}
+
+// The app turns out to have no voice, so it isn't offered any more.
+function noVoice() {
+  turn++; talking = false;
+  for (const id of ["text", "voice", "stop", "voice-hint"]) $(id)?.remove();
+  text = voice = null;
+  showButtons();
+}
+
+if (voice) {
+  text.onclick = () => {
+    notify("");
+    switchText(!isOn(text));
+    if (isOn(text)) showResult();
+  };
+  voice.onclick = () => { notify(""); switchVoice(!isOn(voice)); };
+  $("stop").onclick = () => { notify(""); stopped = true; hush(); };
+}
 
 function startResult(file) {
   result.innerHTML = `<div class="caption thinking" id="saw">Looking at the picture…</div>`
     + `<p class="say" id="feelings" hidden></p>`
     + `<p class="say" id="i_feel" hidden></p><div class="moods" id="moods"></div>`
     + `<p class="say" id="story_intention" hidden></p><div class="moods" id="genres"></div>`
+    + `<button type="button" class="chip" id="again" hidden>Say it again</button>`
     + `<div class="row" id="story-row" hidden><button type="button" class="go alt" id="story-go">Brainstorm story ideas</button>`
     + `<select id="story-count" aria-label="Number of ideas"><option value="1">1 idea</option>`
     + `<option value="2">2 ideas</option><option value="3" selected>3 ideas</option></select></div>`
@@ -168,6 +336,8 @@ function startResult(file) {
   const pickable = (group) => group.querySelectorAll(".chip").forEach((c) => c.onclick = () =>
     group.querySelectorAll(".chip").forEach((o) => o.setAttribute("aria-pressed", o === c)));
 
+  $("again").onclick = () => { notify(""); sayAgain(); };
+
   let streamed = false, finished = false, failed = false;
   // An error keeps what's already shown and is added below it.
   const fail = (message) => {
@@ -175,6 +345,7 @@ function startResult(file) {
     result.querySelectorAll(".thinking").forEach((el) => { el.hidden = true; });
     if (!streamed) { result.innerHTML = ""; }
     result.insertAdjacentHTML("beforeend", `<p class="say err">${esc(message)}</p>`);
+    say([message]);
   };
 
   const onEvent = (event) => {
@@ -203,7 +374,7 @@ function startResult(file) {
       if (el.classList.contains("thinking")) { el.classList.remove("thinking"); el.textContent = ""; }
       el.hidden = false;
       el.textContent += event[key];
-      if (speaksAloud()) sayAloud(event[key]);
+      tell("picture", event[key]);
     }
   };
   // The story button only appears once everything has arrived; a stream that
@@ -261,7 +432,11 @@ async function post(url, body) {
 // results show up one by one instead of after the whole batch. An idea the
 // writer can't manage (422) is swapped for a spare rather than asked again.
 async function brainstorm(file, description, mood, genre, count) {
+  if (!canAnswer()) return;
   const go = $("story-go"), out = $("story");
+  if (told.stories.length && talking) hush();  // about the last ideas
+  told.stories = [];
+  stopped = false;
   go.disabled = true; go.textContent = "Brainstorming…";
   out.innerHTML = '<span class="muted">Brainstorming… this takes a while.</span>';
   try {
@@ -288,6 +463,7 @@ async function brainstorm(file, description, mood, genre, count) {
     for (const [i, planned] of ideas.entries()) {
       const body = cards[i].querySelector(".body");
       go.textContent = `Writing idea ${i + 1} of ${ideas.length}…`;
+      let problem = "";
       for (let current = planned; current; current = spares.shift()) {
         if (!out.isConnected) return;  // a new image was described meanwhile
         cards[i].querySelector(".tag").innerHTML = tag(current.idea);
@@ -295,16 +471,23 @@ async function brainstorm(file, description, mood, genre, count) {
         body.textContent = current === planned ? "Writing…" : "That idea didn't work out. Trying another…";
         try {
           const { story } = await post("/story/write", { token: current.token });
+          if (!out.isConnected) return;
           body.className = "body"; body.innerHTML = storyHtml(story);
+          cards[i].classList.add("written");
+          tell("stories", storyWords(story));
+          problem = "";
           break;
         } catch (err) {
-          body.className = "body err"; body.textContent = err.message;
+          problem = err.message;
+          body.className = "body err"; body.textContent = problem;
           if (err.status !== 422) break;  // busy or rate-limited: a spare wouldn't help
         }
       }
+      if (problem && out.isConnected) say([problem]);
     }
   } catch (err) {
     out.innerHTML = `<span class="err">${esc(err.message)}</span>`;
+    if (out.isConnected) say([err.message]);
   } finally {
     go.disabled = false; go.textContent = "Brainstorm again";
   }
@@ -322,14 +505,28 @@ function storyHtml({ title, characters, premise, want, obstacle, storyline, firs
     + `<h3>First line</h3><p class="first">${esc(first_line)}</p>`;
 }
 
+// The same story, to be heard.
+function storyWords({ title, characters, premise, want, obstacle, storyline, first_line }) {
+  const people = characters.map((c) => (c.about ? `${c.name}, ${c.about}` : c.name)).join("; ");
+  return [
+    title, `Characters: ${people}`, `Premise: ${premise}`, `Wants: ${want}`,
+    `In the way: ${obstacle}`, `Story: ${storyline}`, `First line: ${first_line}`,
+  ].map((part) => (/[.!?]["'”’]?$/.test(part.trim()) ? part.trim() : `${part.trim()}.`)).join(" ");
+}
+
 function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
 
 form.onsubmit = async (e) => {
   e.preventDefault();
+  if (describing || !canAnswer()) return;
   let shown;
-  $("go").disabled = true; $("go").textContent = "Analyzing…";
-  if (speaksAloud()) hush();  // it stops talking about the last picture
+  if (talking || isOn(voice)) hush();  // about the last picture
+  told = { picture: [], stories: [] };
+  stopped = false;
+  describing = true;
+  showButtons();
   result.innerHTML = '<span class="muted">Working… the first request can take a few seconds.</span>';
+  showResult();
   try {
     const file = $("file").files[0] && await shrink($("file").files[0]);
     const data = new FormData();
@@ -341,9 +538,12 @@ form.onsubmit = async (e) => {
     if (shown) shown.fail(err.message);
     else result.innerHTML = `<span class="err">${esc(err.message)}</span>`;
   } finally {
-    $("go").disabled = false; $("go").textContent = "Describe image";
+    describing = false;
+    showButtons();
   }
 };
+
+watch();  // it may still be talking from before the page was loaded
 </script>
 </body>
 </html>

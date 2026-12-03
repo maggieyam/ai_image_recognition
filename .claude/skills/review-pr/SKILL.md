@@ -36,7 +36,8 @@ gh pr diff <PR>
 
 The PR must link the feature's **code design issue**, which is titled `[Code Design] …`, in its description or the issues it closes. `/implement` links it as `Closes #<code design>`.
 
-- **Check that the issue exists:** `gh issue view <N> --json title,body,comments,parent`. Its title must start with `[Code Design]`. If it doesn't exist, or it isn't a code design issue, treat the PR as not linked.
+- **Check that the issue exists:** `gh issue view <N> --json title,body,labels,comments,parent`. Its title must start with `[Code Design]`. If it doesn't exist, or it isn't a code design issue, treat the PR as not linked.
+- **Check that it's approved:** it must have the `approved` label, and not `pending review`. Check the same labels on the feature issue, and on the UX design and end-to-end tests if the feature links them. Any design without `approved` is a **Must fix**: the PR was built from a design nobody has approved.
 - **If it's linked,** read the code design. Then read its parent, the feature issue (`[Feature Design] …`), and the UX design and end-to-end tests linked in the feature's **Designs** list. Together, they tell you what the PR should do. If the code design has a **Decisions needed** section, use the option chosen in the latest comment that answers it from the repo's owner or a collaborator. Those comments have an `authorAssociation` of `OWNER`, `MEMBER` or `COLLABORATOR`.
 - **If it doesn't,** that's a **Must fix**: the PR can't be checked against an approved design. Still review correctness and code quality, and say at the top of the summary that completeness couldn't be checked.
 
@@ -85,7 +86,7 @@ Follow `CLAUDE.md`:
 ## 5. Write the review
 
 Give each finding one of these labels:
-- **Must fix:** a bug with a concrete situation where it goes wrong, no link to the code design, code that doesn't match the design or leaves part of it out, a missing or wrong component test, a test reported as failing, or data or secrets committed.
+- **Must fix:** a bug with a concrete situation where it goes wrong, no link to the code design, a linked design that isn't approved, code that doesn't match the design or leaves part of it out, a missing or wrong component test, a test reported as failing, or data or secrets committed.
 - **Should fix:** a real problem that isn't urgent, such as a weak test, a missing edge case, or code that's hard to follow.
 - **Nit:** small and optional. Include at most three.
 
@@ -96,7 +97,7 @@ Put each finding on the line it's about, as an inline comment. Start with its la
 ```markdown
 **Claude review of <short commit>: <Changes requested | Comments only>**
 
-<If the code design isn't linked: say so, and that completeness couldn't be checked.>
+<If the code design isn't linked: say so, and that completeness couldn't be checked. If a design isn't approved: say which one.>
 
 **Must fix**
 - <finding, with file:line>

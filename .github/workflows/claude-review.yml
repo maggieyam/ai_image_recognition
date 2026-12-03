@@ -1,0 +1,40 @@
+# Claude reviews a pull request as a senior engineer once it's marked ready for review, and again after each new push.
+# It reads the code against the approved designs and doesn't run tests.
+# Drafts aren't reviewed, and pull requests from forks never run here.
+# Setup, once: install the Claude GitHub App on this repo (https://github.com/apps/claude), and add the
+# CLAUDE_CODE_OAUTH_TOKEN secret (run `claude setup-token`, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN`).
+# The action signs in as the app. Claude's gh commands use GH_TOKEN, the token GitHub creates for each run.
+
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+# A new push cancels the review still running for the old one, to save usage.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: anthropics/claude-code-action@v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: "/review-pr ${{ github.event.pull_request.number }}"
+          claude_args: >-
+            --allowedTools "Read,Glob,Grep,Write,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh api:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"

@@ -1,6 +1,6 @@
 ---
 name: review-pr
-description: Review a feature's pull request as a senior engineer, by reading the code without running anything. Checks that the PR links its code design issue, then checks completeness against the approved designs, correctness, and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs in GitHub Actions when a PR is marked ready for review and after each new push. You can also run it locally with /review-pr and a PR number. Use only when the user or the workflow runs /review-pr with a PR number.
+description: Review a pull request as a senior engineer, by reading the code without running anything. If the PR links a code design issue, it checks that the designs are approved and that the PR does everything they ask. Every PR gets checked for correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs in GitHub Actions when a PR is marked ready for review and after each new push. You can also run it locally with /review-pr and a PR number. Use only when the user or the workflow runs /review-pr with a PR number.
 argument-hint: "<PR number>"
 ---
 
@@ -32,12 +32,14 @@ gh pr diff <PR>
 - **If it comes from another person's fork,** stop without posting.
 - Read every changed file in full, not just the changed lines, so you understand the surrounding code. Read the nearby code it calls and the code that calls it.
 
-## 2. Check that it links its code design
+## 2. Check whether it links a code design
 
-The PR must link the feature's **code design issue**, which is titled `[Code Design] …`, in its description or the issues it closes. `/implement` links it as `Closes #<code design>`.
+A feature's PR links its **code design issue**, which is titled `[Code Design] …`, in its description or the issues it closes. `/implement` links it as `Closes #<code design>`. Other PRs, such as tooling changes, may not link one.
 
-- **If it does,** read the code design. From its parent, read the feature issue, titled `[Feature Design] …`. Then read the UX design and end-to-end tests linked in the feature's **Designs** list. Use the decisions the reviewers chose, as described in "Reading a review" in [design-issue](../design-issue/SKILL.md#how-designs-are-approved). Check that each design is approved. If one isn't, say so in the summary.
-- **If it doesn't,** that's a **Must fix**: the PR can't be checked against an approved design. Still review correctness and code quality, and say at the top of the summary that completeness couldn't be checked.
+1. **Find it:** `gh issue view <N> --json title,body,labels,comments,parent`. The PR is linked only if the issue exists and its title starts with `[Code Design]`.
+2. **If it isn't linked,** do a normal code review: skip the rest of this step and the completeness checks in step 4. Review correctness, code quality and the repo rules. A missing link isn't a finding.
+3. **If it's linked, check that it's approved:** it must have the `approved` label, and not `pending review`. Check the same labels on the feature issue, and on the UX design and end-to-end tests if the feature links them. Any design without `approved` is a **Must fix**: the PR was built from a design nobody has approved.
+4. **Then read the designs:** the code design, its parent feature issue (`[Feature Design] …`), and the UX design and end-to-end tests linked in the feature's **Designs** list. Together, they tell you what the PR should do. If the code design has a **Decisions needed** section, use the option chosen in the latest comment that answers it from the repo's owner or a collaborator. Those comments have an `authorAssociation` of `OWNER`, `MEMBER` or `COLLABORATOR`.
 
 ## 3. Read earlier reviews
 
@@ -46,6 +48,8 @@ If an earlier Claude review is on this PR, check each of its **Must fix** findin
 ## 4. Review
 
 ### Completeness: does it do everything the designs ask?
+
+Only if a code design is linked.
 
 - **Code design:** every new or changed file, class, interface, endpoint, error code, thread and lock it lists, and everything under **Also affects**, such as the README.
 - **UX design:** every state, with **exactly the approved wording**, at the sizes and in the colour modes it shows.
@@ -84,7 +88,7 @@ Follow `CLAUDE.md`:
 ## 5. Write the review
 
 Give each finding one of these labels:
-- **Must fix:** a bug with a concrete situation where it goes wrong, no link to the code design, code that doesn't match the design or leaves part of it out, a missing or wrong component test, a test reported as failing, or data or secrets committed.
+- **Must fix:** a bug with a concrete situation where it goes wrong, a linked design that isn't approved, code that doesn't match the design or leaves part of it out, a missing or wrong component test, a test reported as failing, or data or secrets committed.
 - **Should fix:** a real problem that isn't urgent, such as a weak test, a missing edge case, or code that's hard to follow.
 - **Nit:** small and optional. Include at most three.
 
@@ -95,7 +99,7 @@ Put each finding on the line it's about, as an inline comment. Start with its la
 ```markdown
 **Claude review of <short commit>: <Changes requested | Comments only>**
 
-<If the code design isn't linked, or a design isn't approved: say so, and what couldn't be checked.>
+<If no code design is linked: "No code design linked, so this is a normal code review." If a linked design isn't approved: say which one.>
 
 **Must fix**
 - <finding, with file:line>

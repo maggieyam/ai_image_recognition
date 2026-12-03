@@ -1,6 +1,6 @@
 ---
 name: review-pr
-description: Review a pull request as a senior engineer, by reading the code without running anything. If the PR links a code design issue, it checks that the code design is approved and that the PR does everything it asks. Every PR gets checked for correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. The GitHub workflow runs it with a PR number.
+description: Review a pull request as a senior engineer, by reading the code without running anything. If the PR links a code design issue, it checks that the code design is approved and that the PR does everything it asks. Every PR gets checked for correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs only in GitHub Actions, where the workflow gives it a PR number.
 argument-hint: "<PR number>"
 ---
 
@@ -9,6 +9,8 @@ argument-hint: "<PR number>"
 Review a PR as a **senior engineer** would, by reading the code, and post one GitHub review. Don't run the app, its tests or its models. Request changes when something must be fixed; otherwise, just comment. **Never approve, merge, push or change code.** A person decides those.
 
 The command's arguments: $ARGUMENTS
+
+**This runs only in GitHub Actions.** If the environment variable `GITHUB_ACTIONS` isn't `true`, reply `This review runs only in GitHub Actions.` and **stop**.
 
 The first argument must be the PR number. If there's no PR number, reply `Can't review: it needs a PR number, such as /review-pr 42.` and **stop**.
 

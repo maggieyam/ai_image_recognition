@@ -36,7 +36,8 @@ gh pr diff <PR>
 
 The PR must link the feature's **code design issue**, which is titled `[Code Design] …`, in its description or the issues it closes. `/implement` links it as `Closes #<code design>`.
 
-- **If it does,** read the code design. From its parent, read the feature issue, titled `[Feature Design] …`. Then read the UX design and end-to-end tests linked in the feature's **Designs** list. Use the decisions the reviewers chose, as described in "Reading a review" in [design-issue](../design-issue/SKILL.md#how-designs-are-approved). Check that each design is approved. If one isn't, say so in the summary.
+- **Check that the issue exists:** `gh issue view <N> --json title,body,comments,parent`. Its title must start with `[Code Design]`. If it doesn't exist, or it isn't a code design issue, treat the PR as not linked.
+- **If it's linked,** read the code design. Then read its parent, the feature issue (`[Feature Design] …`), and the UX design and end-to-end tests linked in the feature's **Designs** list. Together, they tell you what the PR should do. If the code design has a **Decisions needed** section, use the option chosen in the latest comment that answers it from the repo's owner or a collaborator. Those comments have an `authorAssociation` of `OWNER`, `MEMBER` or `COLLABORATOR`.
 - **If it doesn't,** that's a **Must fix**: the PR can't be checked against an approved design. Still review correctness and code quality, and say at the top of the summary that completeness couldn't be checked.
 
 ## 3. Read earlier reviews
@@ -95,7 +96,7 @@ Put each finding on the line it's about, as an inline comment. Start with its la
 ```markdown
 **Claude review of <short commit>: <Changes requested | Comments only>**
 
-<If the code design isn't linked, or a design isn't approved: say so, and what couldn't be checked.>
+<If the code design isn't linked: say so, and that completeness couldn't be checked.>
 
 **Must fix**
 - <finding, with file:line>

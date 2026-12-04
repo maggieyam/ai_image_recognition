@@ -1,7 +1,7 @@
 ---
 name: review-pr
-description: Review a pull request as a senior engineer, by reading the code without running anything. If the PR links a code design issue, it checks that the code design is approved and that the PR does everything it asks. Every PR gets checked for correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs only in GitHub Actions, where the workflow gives it a PR number.
-argument-hint: "<PR number>"
+description: Review a pull request as a senior engineer, by reading the code without running anything. Checks that the PR does everything its approved code design asks, and checks its correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs only in GitHub Actions, where the workflow gives it the PR number and its approved code design.
+argument-hint: "<PR number> design=<code design issue number>"
 ---
 
 # Review a pull request
@@ -12,7 +12,7 @@ The command's arguments: $ARGUMENTS
 
 **This runs only in GitHub Actions.** If the environment variable `GITHUB_ACTIONS` isn't `true`, reply `This review runs only in GitHub Actions.` and **stop**.
 
-The first argument must be the PR number. If there's no PR number, reply `Can't review: it needs a PR number, such as /review-pr 42.` and **stop**.
+The arguments must be the PR number and `design=<N>`, the number of its code design issue. If either is missing, reply `Can't review: it needs a PR number and its code design, such as /review-pr 42 design=34.` and **stop**.
 
 ## Ground rules
 
@@ -24,20 +24,15 @@ The first argument must be the PR number. If there's no PR number, reply `Can't 
 ## 1. Read the PR
 
 ```bash
-gh pr view <PR> --json number,title,body,headRefOid,closingIssuesReferences,files,reviews
+gh pr view <PR> --json number,title,body,headRefOid,files,reviews
 gh pr diff <PR>
 ```
 
 Read every changed file in full, not just the changed lines. Also read the nearby code it calls and the code that calls it.
 
-## 2. Check whether it links a code design
+## 2. Read the code design
 
-A PR may link a **code design issue**, titled `[Code Design] …`, in its description or in the issues it closes.
-
-1. **Find it:** `gh issue view <N> --json title,body,labels,comments,parent`. The PR is linked only if the issue exists and its title starts with `[Code Design]`.
-2. **If it isn't linked,** do a normal code review: skip the rest of this step and the completeness checks in step 4. A missing link isn't a finding.
-3. **If it's linked, check that it's approved:** it must have the `approved` label, and not `pending review`. If it isn't approved, that's a **Must fix**.
-4. **Then read it,** along with the issues it links to, such as its parent feature issue and the UX design. Together, they tell you what the PR should do. If it has a **Decisions needed** section, use the option chosen in the latest comment that answers it from the repo's owner or a collaborator. Those comments have an `authorAssociation` of `OWNER`, `MEMBER` or `COLLABORATOR`.
+The workflow has already checked that the PR closes code design #N and that it's approved. Read issue #N and the issues it links to, such as its parent feature issue and the UX design (`gh issue view <N> --json title,body,comments`). Together, they tell you what the PR should do. If it has a **Decisions needed** section, use the option chosen in the latest comment that answers it from the repo's owner or a collaborator. Those comments have an `authorAssociation` of `OWNER`, `MEMBER` or `COLLABORATOR`.
 
 ## 3. Read earlier reviews
 
@@ -46,8 +41,6 @@ If an earlier Claude review is on this PR, check each of its **Must fix** findin
 ## 4. Review
 
 ### Completeness: does it do everything the design asks?
-
-Only if a code design is linked.
 
 - **The code design:** every new or changed file, class, interface, endpoint, error code, thread and lock it lists, and everything under **Also affects**, such as the README.
 - **The UX design:** every state, with **exactly the approved wording**.
@@ -84,7 +77,7 @@ Follow `CLAUDE.md`:
 ## 5. Write the review
 
 Give each finding one of these labels:
-- **Must fix:** a bug with a concrete situation where it goes wrong, a linked code design that isn't approved, code that doesn't match the design or leaves part of it out, a missing or wrong component test, or data or secrets committed.
+- **Must fix:** a bug with a concrete situation where it goes wrong, code that doesn't match the design or leaves part of it out, a missing or wrong component test, or data or secrets committed.
 - **Should fix:** a real problem that isn't urgent, such as a weak test, a missing edge case, or code that's hard to follow.
 - **Nit:** small and optional. Include at most three.
 
@@ -99,7 +92,7 @@ Put anything else in the summary.
 ```markdown
 **Claude review of <short commit>: <Changes requested | Comments only>**
 
-<If no code design is linked: "No code design linked, so this is a normal code review." If it isn't approved: say so.>
+Reviewed against code design #<N>.
 
 **Must fix**
 - <finding, with file:line>

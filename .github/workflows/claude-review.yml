@@ -18,68 +18,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Claude reviews only PRs built from an approved code design. For any other PR, this check fails and
-  # comments on the PR that Claude didn't review it, so a person has to. The comment goes once the design is approved.
+  # Claude reviews only PRs that close one approved code design. Any other PR gets a warning comment,
+  # so a person reviews it. Each check is its own step, so the run shows which one failed.
+  # Each step is a command in .github/scripts/design_check.py.
   design-check:
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: write
       issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
     outputs:
-      design: ${{ steps.find.outputs.design }}
+      design: ${{ steps.get.outputs.design }}
     steps:
-      - name: Find the PR's code design, and check it's approved
-        id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          # The warning comment from an earlier run, if there is one. The marker finds it again.
-          marker="<!-- claude-review-design-check -->"
-          comments="repos/$GITHUB_REPOSITORY/issues/comments"
-          ids=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
-          warning=$(printf '%s\n' "$ids" | sed -n 1p)
+      - uses: actions/checkout@v6
 
-          # Posts the warning: $1 is why Claude didn't review the PR, $2 is how to get a Claude review.
-          not_reviewed() {
-            echo "::error::Claude didn't review this PR: $1"
-            body="$marker
-          ⚠️ **Claude didn't review this PR:** $1 A person has to review it.
+      - name: Get the code designs this PR closes
+        id: get
+        run: python3 .github/scripts/design_check.py get
 
-          **To get a Claude review:** $2"
-            if [ -n "$warning" ]; then
-              gh api "$comments/$warning" --method PATCH -f body="$body" > /dev/null
-            else
-              gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$body"
-            fi
-            exit 1
-          }
-          # A code design is linked when the PR closes an issue titled "[Code Design] …". A feature has only one.
-          designs=""
-          for n in $(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json closingIssuesReferences --jq '.closingIssuesReferences[].number'); do
-            title=$(gh issue view "$n" --repo "$GITHUB_REPOSITORY" --json title --jq .title)
-            case "$title" in "[Code Design]"*) designs="$designs $n" ;; esac
-          done
-          set -- $designs
-          rerun="push again, or re-run this check from the Actions tab."
-          [ $# -eq 0 ] && not_reviewed \
-            "it doesn't close a \`[Code Design]\` issue." \
-            "if it's built from a code design, add \`Closes #<code design>\` to the description, then $rerun"
-          [ $# -gt 1 ] && not_reviewed \
-            "it closes more than one \`[Code Design]\` issue: $(echo "#$*" | sed 's/ /, #/g'). A feature has only one." \
-            "keep \`Closes\` only for this feature's code design, then $rerun"
-          labels=$(gh issue view "$1" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name] | join(",")')
-          case ",$labels," in
-            *",approved,"*) ;;
-            *) not_reviewed \
-              "code design #$1 doesn't have the \`approved\` label." \
-              "once it's approved, $rerun" ;;
-          esac
-          echo "Code design #$1 is approved."
-          if [ -n "$warning" ]; then gh api "$comments/$warning" --method DELETE; fi
-          echo "design=$1" >> "$GITHUB_OUTPUT"
+      - name: Check it closes exactly one code design
+        run: python3 .github/scripts/design_check.py one-design
+
+      - name: Check the code design is approved
+        run: python3 .github/scripts/design_check.py approved
+
+      - name: Remove the earlier warning
+        run: python3 .github/scripts/design_check.py remove-warning
+
+      - name: Post the warning
+        if: ${{ failure() && env.REASON }}
+        run: python3 .github/scripts/design_check.py post-warning
 
   review:
     needs: design-check

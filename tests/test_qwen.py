@@ -104,3 +104,31 @@ def test_turns_passes_a_json_schema_on_to_qwen():
     turns = Turns(qwen, threading.Lock(), wait=1)
     assert "".join(turns.stream([], 0, 10, schema={"type": "object"})) == '{"saw": "a cat"}'
     assert qwen.schema == {"type": "object"}
+
+
+@pytest.fixture
+def loaded(monkeypatch):
+    """What Qwen() asks llama.cpp to load, with no GPU, download or model needed."""
+    from brain.networks import gpu, qwen
+
+    asked = []
+    monkeypatch.setattr(gpu, "find", lambda: None)
+    monkeypatch.setattr(qwen, "llama_supports_gpu_offload", lambda: True)
+    monkeypatch.setattr(qwen.Llama, "from_pretrained", lambda repo, file, **_: asked.append((repo, file)))
+    return asked
+
+
+def test_the_language_model_is_smollm3_unless_another_is_named(loaded):
+    Qwen()
+    assert loaded == [("ggml-org/SmolLM3-3B-GGUF", "SmolLM3-Q4_K_M.gguf")]
+
+
+def test_a_language_model_can_be_chosen_by_name(loaded):
+    Qwen("qwen-1.5b")
+    assert loaded == [("Qwen/Qwen2.5-1.5B-Instruct-GGUF", "qwen2.5-1.5b-instruct-q4_k_m.gguf")]
+
+
+def test_an_unknown_language_model_is_refused_with_the_names(loaded):
+    with pytest.raises(ValueError, match="qwen-1.5b, smollm3"):
+        Qwen("gpt-5")
+    assert loaded == []  # refused before anything is downloaded

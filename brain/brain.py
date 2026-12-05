@@ -52,16 +52,18 @@ def build_faculties(florence, clip, yunet, face_emotion):
 
 
 class Brain:
-    def __init__(self, mouth=None, voice=None):
+    def __init__(self, mouth=None, voice=None, language_model=None):
         """
         mouth: what the brain speaks out loud through (effectors/mouth.py),
         if this machine has one. voice: which of networks/voices.py it
-        speaks in, by name; None for the usual one.
+        speaks in, by name; None for the usual one. language_model: which of
+        networks/qwen.py's MODELS puts things into words, by name; None for
+        the usual one.
         """
         # Florence-2 and CLIP can be called from several threads at once: they
         # take turns on the GPU themselves (networks/gpu.py). Qwen can't, so
         # everything that uses it takes turns (SharedQwen).
-        florence, clip, qwen = Florence(), Clip(), Qwen()
+        florence, clip, qwen = Florence(), Clip(), Qwen(language_model)
         self.clip = clip
         self.qwen = SharedQwen(qwen)
         self.writer = StoryWriter(qwen)

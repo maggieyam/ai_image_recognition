@@ -71,6 +71,7 @@ SECRET_KEY=change-me gunicorn -w 1 --threads 4 -b 0.0.0.0:8000 app:app
 | `SECRET_KEY` | Signs the story ideas the server hands out. Without it, ideas planned before a restart can't be written. |
 | `SPEAK_ALOUD=1` | Lets a served app speak through its machine's speaker, for a robot, say. It's off under gunicorn otherwise, because any visitor could make that machine talk. |
 | `VOICE` | The voice it speaks in: `piper`, the only one so far. |
+| `LANGUAGE_MODEL` | The model that puts things into words and writes stories: `smollm3` (the usual one) or `qwen-1.5b`, smaller but leaves about 1 story idea in 10 unwritten. |
 | `PORT` | The port `python app.py` listens on (8000). |
 
 On Linux, speaking out loud needs PortAudio: `sudo apt install libportaudio2`.
@@ -86,10 +87,10 @@ On Linux, speaking out loud needs PortAudio: `sudo apt install libportaudio2`.
 | Feeling a mood | [CLIP](https://huggingface.co/openai/clip-vit-base-patch32), zero-shot | `brain/affect/mood.py` |
 | Finding the main characters' faces | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) | `brain/perception/faces.py` |
 | Reading each face | [EmotiEffLib](https://github.com/sb-ai-lab/EmotiEffLib) | `brain/networks/face_emotion.py` |
-| Putting it into words, and story ideas | [Qwen2.5-1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF), 4-bit, on [llama.cpp](https://github.com/abetlen/llama-cpp-python) | `brain/language/speech.py`, `brain/imagination/story.py` |
+| Putting it into words, and story ideas | [SmolLM3-3B](https://huggingface.co/ggml-org/SmolLM3-3B-GGUF), 4-bit, on [llama.cpp](https://github.com/abetlen/llama-cpp-python) | `brain/language/speech.py`, `brain/imagination/story.py` |
 | Speaking out loud | [Piper](https://github.com/OHF-Voice/piper1-gpl), in a voice trained on public-domain [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) | `brain/networks/piper.py`, `effectors/mouth.py` |
 
-Qwen never sees the picture: it only words what the other models found. Story ideas are brainstormed from Florence-2's description, checked against the picture with CLIP, then written one at a time.
+The language model never sees the picture: it only words what the other models found. Story ideas are brainstormed from Florence-2's description, checked against the picture with CLIP, then written one at a time.
 
 ## How the code is organised
 

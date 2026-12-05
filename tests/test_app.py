@@ -12,9 +12,10 @@ from brain.brain import Busy
 class FakeBrain:
     """Stands in for the brain, so the web server is tested without any model."""
 
-    def __init__(self, mouth=None, voice=None):
+    def __init__(self, mouth=None, voice=None, language_model=None):
         self.perceived, self.fails, self.busy = [], False, False
         self.mouth, self.voice, self.said_aloud, self.hushed = mouth, voice, [], 0
+        self.language_model = language_model
 
     def perceive(self, **stimulus):
         self.perceived.append(stimulus)
@@ -140,3 +141,15 @@ def test_nothing_or_too_much_is_never_said_out_loud(web, text):
     web.brain.mouth = "a mouth"
     spoke = web.app.test_client().post("/speak", json={"text": text})
     assert spoke.status_code == 400 and web.brain.said_aloud == []
+
+
+def test_the_language_model_is_chosen_with_language_model(monkeypatch):
+    monkeypatch.setenv("LANGUAGE_MODEL", "qwen-1.5b")
+    monkeypatch.setattr(brain.brain, "Brain", FakeBrain)
+    sys.modules.pop("app", None)
+    import app
+
+    try:
+        assert app.brain.language_model == "qwen-1.5b"
+    finally:
+        sys.modules.pop("app", None)

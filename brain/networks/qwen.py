@@ -1,7 +1,8 @@
 """
 Qwen, the small language model the brain shares: the story writer and
 everything the brain says ask it questions, so it's loaded once. llama.cpp
-has a single context, so callers take turns (SharedQwen).
+has a single context, so callers take turns (SharedQwen). The class keeps
+its first model's name; which model it loads is chosen from MODELS.
 """
 import json
 import queue
@@ -13,10 +14,16 @@ from llama_cpp import Llama, llama_supports_gpu_offload
 
 from brain.networks import gpu
 
-# 4-bit GGUF, the format planned for the Jetson. 0.5B was tried first and
-# could not follow the story seed format (too many characters, no conflict).
-MODEL_REPO = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
-MODEL_FILE = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
+# The language models it can load, by name: 4-bit GGUF, the format planned
+# for the Jetson, all Apache 2.0. Qwen2.5-0.5B couldn't follow the story seed
+# format; 1.5B left about 1 story idea in 10 unwritten, restating the photo or
+# answering "None"; SmolLM3-3B about 1 in 50, as Qwen2.5-7B does at twice the
+# size (#27). Qwen2.5-3B's licence is research-only.
+MODELS = {
+    "smollm3": ("ggml-org/SmolLM3-3B-GGUF", "SmolLM3-Q4_K_M.gguf"),
+    "qwen-1.5b": ("Qwen/Qwen2.5-1.5B-Instruct-GGUF", "qwen2.5-1.5b-instruct-q4_k_m.gguf"),
+}
+DEFAULT_MODEL = "smollm3"
 # Wall-clock limit per call. Calls normally take 3-30s; the limit keeps one
 # runaway generation from holding the model (and every other request).
 CALL_SECONDS = 60
@@ -25,11 +32,22 @@ WAIT_STEP = 0.1
 
 
 class Qwen:
-    def __init__(self):
+    def __init__(self, name=None):
+        """
+        Load the language model called `name` from MODELS (DEFAULT_MODEL if
+        None). Raises ValueError if there's no such model, before downloading
+        anything.
+        """
+        name = name or DEFAULT_MODEL
+        if name not in MODELS:
+            raise ValueError(
+                f"There's no language model called {name!r}. The models are: {', '.join(sorted(MODELS))}"
+            )
+        repo, file = MODELS[name]
         gpu.find()  # raises NoGPU if there's none
         self.llm = Llama.from_pretrained(
-            MODEL_REPO,
-            MODEL_FILE,
+            repo,
+            file,
             n_ctx=2048,
             n_gpu_layers=-1,  # every layer on the GPU
             verbose=False,

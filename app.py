@@ -27,11 +27,16 @@ limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")
 # Speaking out loud comes out of this machine's speaker, whoever asks. Run as
 # `python app.py` only this machine can ask, so it's on if there's a speaker;
 # served to others (gunicorn), it's off unless SPEAK_ALOUD=1 (a robot, say).
-# VOICE picks the voice it speaks in, from brain/networks/voices.py.
+# VOICE picks the voice it speaks in, from brain/networks/voices.py, and
+# LANGUAGE_MODEL the model that words things, from brain/networks/qwen.py.
 SPEAKS = __name__ == "__main__" or os.environ.get("SPEAK_ALOUD") == "1"
 
 # Everything the app makes of a picture; this file is only its web server.
-brain = Brain(mouth=mouth.find() if SPEAKS else None, voice=os.environ.get("VOICE"))
+brain = Brain(
+    mouth=mouth.find() if SPEAKS else None,
+    voice=os.environ.get("VOICE"),
+    language_model=os.environ.get("LANGUAGE_MODEL"),
+)
 # Planned ideas are signed, so /story/write only writes what /story/plan
 # planned, not any text a client sends. With more than one server process,
 # set SECRET_KEY so an idea planned by one can be written by another.

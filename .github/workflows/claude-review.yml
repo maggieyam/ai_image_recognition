@@ -2,7 +2,8 @@
 # and when its bugfix, enhancement or automations label changes.
 # First, design-check (no AI) checks the PR has a linked issue, its label, and the approved issue it links, by issue
 # type: an `enhancement` PR links a Feature (its code design), a `bugfix` PR a Bug, and an `automations` PR a Task.
-# If not, the check fails and Claude doesn't review it: a warning says it needs a human review.
+# If not, the check fails and Claude doesn't review it: a warning says it needs a human review. So does a PR
+# that changes this file, because Claude's action never runs on one.
 # Otherwise, Claude reviews the code against that issue. It doesn't run tests.
 # Drafts aren't reviewed, and pull requests from forks never run here.
 # Setup, once: install the Claude GitHub App on this repo (https://github.com/apps/claude), and add the
@@ -60,6 +61,9 @@ jobs:
 
       - name: Check that issue is approved
         run: python3 .github/scripts/design_check.py approved
+
+      - name: Check it doesn't change this workflow
+        run: python3 .github/scripts/design_check.py workflow
 
       - name: Remove the earlier warning
         run: python3 .github/scripts/design_check.py remove-warning

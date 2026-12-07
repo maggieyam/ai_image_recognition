@@ -7,11 +7,13 @@
     one-label        Check the PR has exactly one of the bugfix, enhancement and automations labels.
     one-issue        Check the PR links exactly one issue of its kind.
     approved         Check that issue has the approved label.
+    workflow         Check the PR doesn't change the review workflow. Claude's action never runs on a PR
+                     that does, so its review would be skipped without saying why.
     remove-warning   Remove the earlier warning.
     post-warning     Post the warning with the reason a check failed, or edit the earlier one, so a PR
                      never has more than one.
 
-The steps pass data on in environment variables: get sets LINKED, KIND, ISSUES and WARNING, and a failed check sets REASON.
+The steps pass data on in environment variables: get sets LINKED, KIND, ISSUES, WORKFLOW_CHANGED and WARNING, and a failed check sets REASON.
 Tests: python -m pytest .github/scripts
 """
 
@@ -21,6 +23,7 @@ import subprocess
 import sys
 
 MARKER = "<!-- claude-review-design-check -->"
+WORKFLOW = ".github/workflows/claude-review.yml"
 BOT = "github-actions[bot]"
 
 
@@ -57,6 +60,12 @@ def check_approved(kind, issues):
     [issue] = issues
     if "approved" not in issue["labels"]:
         return f"its design, {KINDS[kind]['type']} issue #{issue['number']}, isn't `approved`."
+    return None
+
+
+def check_workflow(changed):
+    if changed:
+        return f"it changes the review workflow (`{WORKFLOW}`), which Claude's action never reviews."
     return None
 
 
@@ -101,6 +110,11 @@ def pull_request(repo, pr):
     return [label["name"] for label in pr["labels"]["nodes"]], pr["closingIssuesReferences"]["nodes"]
 
 
+def changed_files(repo, pr):
+    pages = json.loads(gh("api", f"repos/{repo}/pulls/{pr}/files", "--paginate", "--slurp"))
+    return [file["filename"] for page in pages for file in page]
+
+
 def earlier_warning(repo, pr):
     pages = json.loads(gh("api", f"repos/{repo}/issues/{pr}/comments", "--paginate", "--slurp"))
     for comment in (comment for page in pages for comment in page):
@@ -143,7 +157,8 @@ def get(repo, pr):
     labels, linked = pull_request(repo, pr)
     kind = pr_kind(labels)
     issues = issues_of_kind(kind, linked)
-    save("GITHUB_ENV", LINKED=len(linked), KIND=kind, ISSUES=json.dumps(issues), WARNING=earlier_warning(repo, pr))
+    save("GITHUB_ENV", LINKED=len(linked), KIND=kind, ISSUES=json.dumps(issues),
+         WORKFLOW_CHANGED=str(WORKFLOW in changed_files(repo, pr)).lower(), WARNING=earlier_warning(repo, pr))
     if len(issues) == 1:
         save("GITHUB_OUTPUT", argument=f"{KINDS[kind]['argument']}={issues[0]['number']}")
 
@@ -167,6 +182,7 @@ STEPS = {
     "one-label": lambda repo, pr: run_check(check_one_label),
     "one-issue": lambda repo, pr: run_check(check_one_issue),
     "approved": lambda repo, pr: run_check(check_approved),
+    "workflow": lambda repo, pr: fail_if(check_workflow(os.environ["WORKFLOW_CHANGED"] == "true")),
     "remove-warning": remove_warning,
     "post-warning": post_warning,
 }

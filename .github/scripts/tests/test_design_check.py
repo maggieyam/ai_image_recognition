@@ -3,7 +3,7 @@ import json
 import pytest
 
 import design_check
-from design_check import MARKER, check_approved, check_linked, check_one_issue, check_one_label, issues_of_kind, pr_kind
+from design_check import MARKER, WORKFLOW, check_approved, check_linked, check_workflow, check_one_issue, check_one_label, issues_of_kind, pr_kind
 
 
 def issue(number, type, *labels):
@@ -75,6 +75,15 @@ def test_issue_without_approved_label_fails(kind, name, labels):
     assert check_approved(kind, [{"number": 34, "labels": labels}]) == f"its design, {name} #34, isn't `approved`."
 
 
+def test_changing_the_review_workflow_fails():
+    assert check_workflow(True) == ("it changes the review workflow (`.github/workflows/claude-review.yml`), "
+                                    "which Claude's action never reviews.")
+
+
+def test_not_changing_the_review_workflow_passes():
+    assert check_workflow(False) is None
+
+
 # The steps, with GitHub replaced by a fake that records what was written.
 
 @pytest.fixture
@@ -107,18 +116,21 @@ def test_get_saves_the_kind_its_issue_and_earlier_warning(github, monkeypatch, l
     closed = [issue(25, None, "approved", "test"), issue(34, "Feature", "approved"),
               issue(27, "Bug", "bug", "approved"), issue(29, "Task", "automations", "approved")]
     monkeypatch.setattr(design_check, "pull_request", lambda repo, pr: ([label, "documentation"], closed))
+    monkeypatch.setattr(design_check, "changed_files", lambda repo, pr: ["app.py"])
     monkeypatch.setattr(design_check, "earlier_warning", lambda repo, pr: "777")
     design_check.get("owner/repo", "7")
-    assert github.saved("env") == ["LINKED=4", f"KIND={label}", f"ISSUES={issues}", "WARNING=777"]
+    assert github.saved("env") == ["LINKED=4", f"KIND={label}", f"ISSUES={issues}", "WORKFLOW_CHANGED=false",
+                                   "WARNING=777"]
     assert github.saved("output") == [f"argument={argument}"]
 
 
 def test_get_without_a_kind_label_saves_no_issue(github, monkeypatch):
     monkeypatch.setattr(design_check, "pull_request",
                         lambda repo, pr: (["documentation"], [issue(34, "Feature", "approved")]))
+    monkeypatch.setattr(design_check, "changed_files", lambda repo, pr: ["app.py", WORKFLOW])
     monkeypatch.setattr(design_check, "earlier_warning", lambda repo, pr: "")
     design_check.get("owner/repo", "7")
-    assert github.saved("env") == ["LINKED=1", "KIND=", "ISSUES=[]", "WARNING="]
+    assert github.saved("env") == ["LINKED=1", "KIND=", "ISSUES=[]", "WORKFLOW_CHANGED=true", "WARNING="]
     assert github.saved("output") == []
 
 
@@ -136,6 +148,25 @@ def test_no_linked_issue_fails_its_step(github, monkeypatch):
     with pytest.raises(SystemExit):
         design_check.STEPS["linked"]("owner/repo", "7")
     assert github.saved("env") == ["REASON=it has no linked issue."]
+
+
+def test_changed_workflow_fails_its_step(github, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_CHANGED", "true")
+    with pytest.raises(SystemExit):
+        design_check.STEPS["workflow"]("owner/repo", "7")
+    assert github.saved("env") == [f"REASON={check_workflow(True)}"]
+
+
+def test_unchanged_workflow_passes_its_step(github, monkeypatch):
+    monkeypatch.setenv("WORKFLOW_CHANGED", "false")
+    design_check.STEPS["workflow"]("owner/repo", "7")
+    assert github.saved("env") == []
+
+
+def test_changed_files_reads_every_page(monkeypatch):
+    pages = [[{"filename": "app.py"}], [{"filename": WORKFLOW}]]
+    monkeypatch.setattr(design_check, "gh", lambda *args: json.dumps(pages))
+    assert design_check.changed_files("owner/repo", "7") == ["app.py", WORKFLOW]
 
 
 def test_missing_label_fails_its_step(github, monkeypatch):

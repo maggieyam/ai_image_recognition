@@ -1,7 +1,7 @@
 ---
 name: review-pr
-description: Review a pull request as a senior engineer, by reading the code without running anything. Checks that the PR does everything its approved code design asks, and checks its correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs only in GitHub Actions, where the workflow gives it the PR number and its approved code design.
-argument-hint: "<PR number> design=<code design issue number>"
+description: Review a pull request as a senior engineer, by reading the code without running anything. Checks that the PR does everything its approved code design asks, or does what its approved bug or automation issue says, and checks its correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs only in GitHub Actions, where the workflow gives it the PR number and its approved code design, bug issue or automation issue.
+argument-hint: "<PR number> design=<N> | bug=<N> | automation=<N>"
 ---
 
 # Review a pull request
@@ -12,7 +12,7 @@ The command's arguments: $ARGUMENTS
 
 **This runs only in GitHub Actions.** If the environment variable `GITHUB_ACTIONS` isn't `true`, reply `This review runs only in GitHub Actions.` and **stop**.
 
-The arguments must be the PR number and `design=<N>`, the number of its code design issue. If either is missing, reply `Can't review: it needs a PR number and its code design, such as /review-pr 42 design=34.` and **stop**.
+The arguments must be the PR number and one of `design=<N>` (its code design issue), `bug=<N>` (its bug issue) or `automation=<N>` (its automation issue). If either is missing, reply `Can't review: it needs a PR number and its issue, such as /review-pr 42 design=34, /review-pr 43 bug=27 or /review-pr 44 automation=29.` and **stop**.
 
 ## Ground rules
 
@@ -30,9 +30,13 @@ gh pr diff <PR>
 
 Read every changed file in full, not just the changed lines. Also read the nearby code it calls and the code that calls it.
 
-## 2. Read the code design
+## 2. Read the approved issue
 
-The workflow has already checked that the PR closes code design #N and that it's approved. Read issue #N and the issues it links to, such as its parent feature issue and the UX design (`gh issue view <N> --json title,body,comments`). Together, they tell you what the PR should do. If it has a **Decisions needed** section, use the option chosen in the latest comment that answers it from the repo's owner or a collaborator. Those comments have an `authorAssociation` of `OWNER`, `MEMBER` or `COLLABORATOR`.
+The workflow has already checked that the PR links issue #N and that it's approved.
+
+**A code design (`design=N`):** read issue #N and the issues it links to, such as its parent feature issue and the UX design (`gh issue view <N> --json title,body,comments`). Together, they tell you what the PR should do. If it has a **Decisions needed** section, use the option chosen in the latest comment that answers it from the repo's owner or a collaborator. Those comments have an `authorAssociation` of `OWNER`, `MEMBER` or `COLLABORATOR`.
+
+**A bug issue (`bug=N`) or automation issue (`automation=N`):** read it the same way. A bug issue gives the steps, expected and actual result, cause and acceptance criteria. An automation issue gives what it builds or fixes and the expected behaviour. Neither has designs.
 
 ## 3. Read earlier reviews
 
@@ -40,14 +44,22 @@ If an earlier Claude review is on this PR, check each of its **Must fix** findin
 
 ## 4. Review
 
-### Completeness: does it do everything the design asks?
+### Completeness: does it do what its design or issue asks?
 
+**A code design:**
 - **The code design:** every new or changed file, class, interface, endpoint, error code, thread and lock it lists, and everything under **Also affects**, such as the README.
 - **The UX design:** every state, with **exactly the approved wording**.
 - **Decisions:** the code uses the chosen options, not the recommendations.
-- **Component tests:** every component test the code design lists has a matching test, and the tests it says to change are changed.
 - **Differences from the design:** any difference is a finding, unless the PR explains it and it's small.
 - **Scope:** flag anything the design doesn't ask for.
+
+**A bug fix:**
+- **The cause:** it fixes the cause the bug issue gives. If it fixes another one, the PR says why.
+- **Scope:** flag anything the fix doesn't need.
+
+**An automation:**
+- **The behaviour:** it builds or fixes what the issue says, with the expected behaviour.
+- **Scope:** flag anything the issue doesn't ask for.
 
 ### Correctness: will it work?
 
@@ -77,7 +89,7 @@ Follow `CLAUDE.md`:
 ## 5. Write the review
 
 Give each finding one of these labels:
-- **Must fix:** a bug with a concrete situation where it goes wrong, code that doesn't match the design or leaves part of it out, a missing or wrong component test, or data or secrets committed.
+- **Must fix:** a bug with a concrete situation where it goes wrong, code that doesn't do what its design or issue asks or leaves part of it out, or data or secrets committed.
 - **Should fix:** a real problem that isn't urgent, such as a weak test, a missing edge case, or code that's hard to follow.
 - **Nit:** small and optional. Include at most three.
 
@@ -92,12 +104,12 @@ Put anything else in the summary.
 ```markdown
 **Claude review of <short commit>: <Changes requested | Comments only>**
 
-Reviewed against code design #<N>.
+Reviewed against <code design | bug issue | automation issue> #<N>.
 
 **Must fix**
 - <finding, with file:line>
 
-**Completeness:** <everything in the design is there, or what's missing>
+**Completeness:** <everything its design or issue asks is there, or what's missing or out of scope>
 **Correctness:** <main risks checked, and anything found>
 **Code quality:** <overall, briefly>
 **Earlier findings:** <fixed / still there, if re-reviewing>

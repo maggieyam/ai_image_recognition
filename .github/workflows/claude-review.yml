@@ -1,27 +1,15 @@
-# Claude reviews a pull request as a senior engineer once it's marked ready for review, and again after each new push.
-# First, design-check (no AI) checks the PR closes an approved code design. If it doesn't, the check fails
-# and Claude doesn't review it, so a person has to. Otherwise, Claude reviews the code against that design. It doesn't run tests.
-# Drafts aren't reviewed, and pull requests from forks never run here.
-# Setup, once: install the Claude GitHub App on this repo (https://github.com/apps/claude), and add the
-# CLAUDE_CODE_OAUTH_TOKEN secret (run `claude setup-token`, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN`).
-# The action signs in as the app. Claude's gh commands use GH_TOKEN, the token GitHub creates for each run.
-
 name: Claude review
 
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, synchronize]
 
-# A new push cancels the run still going for the old one, to save usage.
 concurrency:
   group: claude-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
-  # Claude reviews only PRs that close one approved code design. Any other PR gets a warning comment,
-  # so a person reviews it. Each check is its own step, so the run shows which one failed.
-  # Each step is a command in .github/scripts/design_check.py.
-  design-check:
+  link-issue-check:
     if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
@@ -32,29 +20,60 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
     outputs:
-      design: ${{ steps.get.outputs.design }}
+      argument: ${{ steps.get.outputs.argument }}
     steps:
       - uses: actions/checkout@v6
 
-      - name: Get the code designs this PR closes
+      - name: Get the PR's linked issues and kind
         id: get
-        run: python3 .github/scripts/design_check.py get
+        run: python3 .github/scripts/link_issue_check.py get
 
-      - name: Check it closes exactly one code design
-        run: python3 .github/scripts/design_check.py one-design
+      - name: Check it has at least one linked issue
+        run: python3 .github/scripts/link_issue_check.py linked
 
-      - name: Check the code design is approved
-        run: python3 .github/scripts/design_check.py approved
+      - name: Check it has exactly one of the bugfix, enhancement and automations labels
+        run: python3 .github/scripts/link_issue_check.py one-label
+
+      - name: Check it links exactly one issue of its type
+        run: python3 .github/scripts/link_issue_check.py one-issue
+
+      - name: Check that issue is approved
+        run: python3 .github/scripts/link_issue_check.py approved
 
       - name: Remove the earlier warning
-        run: python3 .github/scripts/design_check.py remove-warning
+        run: python3 .github/scripts/link_issue_check.py remove-warning
 
       - name: Post the warning
         if: ${{ failure() && env.REASON }}
-        run: python3 .github/scripts/design_check.py post-warning
+        run: python3 .github/scripts/link_issue_check.py post-warning
+
+  workflow-check:
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Get the files this PR changes
+        run: python3 .github/scripts/workflow_check.py get
+
+      - name: Check it doesn't change this workflow
+        run: python3 .github/scripts/workflow_check.py unchanged
+
+      - name: Remove the earlier warning
+        run: python3 .github/scripts/workflow_check.py remove-warning
+
+      - name: Post the warning
+        if: ${{ failure() && env.REASON }}
+        run: python3 .github/scripts/workflow_check.py post-warning
 
   review:
-    needs: design-check
+    needs: [link-issue-check, workflow-check]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -71,6 +90,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          prompt: "/review-pr ${{ github.event.pull_request.number }} design=${{ needs.design-check.outputs.design }}"
+          prompt: "/review-pr ${{ github.event.pull_request.number }} ${{ needs.link-issue-check.outputs.argument }}"
           claude_args: >-
             --allowedTools "Read,Glob,Grep,Write,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh api:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"

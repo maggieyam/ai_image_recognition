@@ -2,19 +2,15 @@ name: Claude review
 
 on:
   pull_request:
-    types: [opened, reopened, ready_for_review, synchronize, labeled, unlabeled]
+    types: [opened, reopened, ready_for_review, synchronize]
 
 concurrency:
-  group: >-
-    claude-review-${{ github.event.pull_request.number }}${{ github.event.label &&
-    !contains(fromJSON('["bugfix", "enhancement", "automations"]'), github.event.label.name) && '-other-label' || '' }}
+  group: claude-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   link-issue-check:
-    if: >-
-      ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
-          (!github.event.label || contains(fromJSON('["bugfix", "enhancement", "automations"]'), github.event.label.name)) }}
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -52,9 +48,7 @@ jobs:
         run: python3 .github/scripts/link_issue_check.py post-warning
 
   workflow-check:
-    if: >-
-      ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
-          (!github.event.label || contains(fromJSON('["bugfix", "enhancement", "automations"]'), github.event.label.name)) }}
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

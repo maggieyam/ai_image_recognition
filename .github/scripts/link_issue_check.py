@@ -20,8 +20,7 @@ import sys
 
 import check_steps
 
-# Kept from when this job was called design-check, so warnings posted before the rename are still found.
-MARKER = "<!-- claude-review-design-check -->"
+MARKER = "<!-- claude-review-link-issue-check -->"
 
 # For each PR label: the type of issue it links, and the review argument.
 KINDS = {

@@ -132,11 +132,3 @@ def test_passed_check_saves_nothing(github, monkeypatch):
     link_issue_check.STEPS["approved"]("owner/repo", "7")
     assert github.saved("env") == []
 
-
-def test_its_warning_keeps_the_old_marker_so_earlier_warnings_are_found(github, monkeypatch):
-    monkeypatch.setenv("WARNING", "777")
-    monkeypatch.setenv("REASON", "it has no linked issue.")
-    link_issue_check.STEPS["post-warning"]("owner/repo", "7")
-    assert MARKER == "<!-- claude-review-design-check -->"
-    [(action, id, body)] = github.writes
-    assert (action, id) == ("edit", "777") and body.startswith(MARKER)

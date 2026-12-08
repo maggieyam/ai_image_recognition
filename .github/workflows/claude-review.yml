@@ -1,24 +1,9 @@
-# Claude reviews a pull request as a senior engineer once it's marked ready for review, again after each new push,
-# and when its bugfix, enhancement or automations label changes.
-# First, two checks run side by side, with no AI:
-#   link-issue-check  the PR has a linked issue, its label, and the approved issue it links, by issue type: an
-#                     `enhancement` PR links a Feature (its code design), a `bugfix` PR a Bug, an `automations` PR a Task.
-#   workflow-check    the PR doesn't change this file, because Claude's action never runs on a PR that does.
-# If either fails, Claude doesn't review the PR, and that check's warning says why it needs a human review.
-# Otherwise, Claude reviews the code against the linked issue. It doesn't run tests.
-# Drafts aren't reviewed, and pull requests from forks never run here.
-# Setup, once: install the Claude GitHub App on this repo (https://github.com/apps/claude), and add the
-# CLAUDE_CODE_OAUTH_TOKEN secret (run `claude setup-token`, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN`).
-# The action signs in as the app. Claude's gh commands use GH_TOKEN, the token GitHub creates for each run.
-
 name: Claude review
 
 on:
   pull_request:
     types: [opened, reopened, ready_for_review, synchronize, labeled, unlabeled]
 
-# A new push cancels the run still going for the old one, to save usage. A change to any other label
-# runs in its own group, so it doesn't cancel a review and then skip.
 concurrency:
   group: >-
     claude-review-${{ github.event.pull_request.number }}${{ github.event.label &&
@@ -26,8 +11,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Each check is its own step, so the run shows which one failed. Each step is a command in
-  # .github/scripts/link_issue_check.py. Other labels don't start a run.
   link-issue-check:
     if: >-
       ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
@@ -68,7 +51,6 @@ jobs:
         if: ${{ failure() && env.REASON }}
         run: python3 .github/scripts/link_issue_check.py post-warning
 
-  # Each step is a command in .github/scripts/workflow_check.py. Its warning is a separate comment.
   workflow-check:
     if: >-
       ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&

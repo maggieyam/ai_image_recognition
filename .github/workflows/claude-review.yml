@@ -1,10 +1,11 @@
 # Claude reviews a pull request as a senior engineer once it's marked ready for review, again after each new push,
 # and when its bugfix, enhancement or automations label changes.
-# First, design-check (no AI) checks the PR has a linked issue, its label, and the approved issue it links, by issue
-# type: an `enhancement` PR links a Feature (its code design), a `bugfix` PR a Bug, and an `automations` PR a Task.
-# If not, the check fails and Claude doesn't review it: a warning says it needs a human review. So does a PR
-# that changes this file, because Claude's action never runs on one.
-# Otherwise, Claude reviews the code against that issue. It doesn't run tests.
+# First, two checks run side by side, with no AI:
+#   link-issue-check  the PR has a linked issue, its label, and the approved issue it links, by issue type: an
+#                     `enhancement` PR links a Feature (its code design), a `bugfix` PR a Bug, an `automations` PR a Task.
+#   workflow-check    the PR doesn't change this file, because Claude's action never runs on a PR that does.
+# If either fails, Claude doesn't review the PR, and that check's warning says why it needs a human review.
+# Otherwise, Claude reviews the code against the linked issue. It doesn't run tests.
 # Drafts aren't reviewed, and pull requests from forks never run here.
 # Setup, once: install the Claude GitHub App on this repo (https://github.com/apps/claude), and add the
 # CLAUDE_CODE_OAUTH_TOKEN secret (run `claude setup-token`, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN`).
@@ -25,11 +26,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Claude reviews only PRs with one of the bugfix, enhancement and automations labels that link one approved
-  # issue of the matching type. Any other PR gets a warning comment saying why, so a person reviews it.
   # Each check is its own step, so the run shows which one failed. Each step is a command in
-  # .github/scripts/design_check.py. Other labels don't start a run.
-  design-check:
+  # .github/scripts/link_issue_check.py. Other labels don't start a run.
+  link-issue-check:
     if: >-
       ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
           (!github.event.label || contains(fromJSON('["bugfix", "enhancement", "automations"]'), github.event.label.name)) }}
@@ -48,32 +47,57 @@ jobs:
 
       - name: Get the PR's linked issues and kind
         id: get
-        run: python3 .github/scripts/design_check.py get
+        run: python3 .github/scripts/link_issue_check.py get
 
       - name: Check it has at least one linked issue
-        run: python3 .github/scripts/design_check.py linked
+        run: python3 .github/scripts/link_issue_check.py linked
 
       - name: Check it has exactly one of the bugfix, enhancement and automations labels
-        run: python3 .github/scripts/design_check.py one-label
+        run: python3 .github/scripts/link_issue_check.py one-label
 
       - name: Check it links exactly one issue of its type
-        run: python3 .github/scripts/design_check.py one-issue
+        run: python3 .github/scripts/link_issue_check.py one-issue
 
       - name: Check that issue is approved
-        run: python3 .github/scripts/design_check.py approved
-
-      - name: Check it doesn't change this workflow
-        run: python3 .github/scripts/design_check.py workflow
+        run: python3 .github/scripts/link_issue_check.py approved
 
       - name: Remove the earlier warning
-        run: python3 .github/scripts/design_check.py remove-warning
+        run: python3 .github/scripts/link_issue_check.py remove-warning
 
       - name: Post the warning
         if: ${{ failure() && env.REASON }}
-        run: python3 .github/scripts/design_check.py post-warning
+        run: python3 .github/scripts/link_issue_check.py post-warning
+
+  # Each step is a command in .github/scripts/workflow_check.py. Its warning is a separate comment.
+  workflow-check:
+    if: >-
+      ${{ !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository &&
+          (!github.event.label || contains(fromJSON('["bugfix", "enhancement", "automations"]'), github.event.label.name)) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Get the files this PR changes
+        run: python3 .github/scripts/workflow_check.py get
+
+      - name: Check it doesn't change this workflow
+        run: python3 .github/scripts/workflow_check.py unchanged
+
+      - name: Remove the earlier warning
+        run: python3 .github/scripts/workflow_check.py remove-warning
+
+      - name: Post the warning
+        if: ${{ failure() && env.REASON }}
+        run: python3 .github/scripts/workflow_check.py post-warning
 
   review:
-    needs: design-check
+    needs: [link-issue-check, workflow-check]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -90,6 +114,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          prompt: "/review-pr ${{ github.event.pull_request.number }} ${{ needs.design-check.outputs.argument }}"
+          prompt: "/review-pr ${{ github.event.pull_request.number }} ${{ needs.link-issue-check.outputs.argument }}"
           claude_args: >-
             --allowedTools "Read,Glob,Grep,Write,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh api:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*)"

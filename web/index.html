@@ -5,165 +5,225 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Image Recognizer</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --text:#1c1f24; --muted:#6b7280; --line:#e2e5ea; --accent:#3b5bdb; --no:#c92a2a; }
+  :root { --bg:#fff; --card:#f5f5f5; --bubble:#eee; --text:#1c1f24; --muted:#6b7280; --line:#d0d4da; --accent:#222;
+          --pick:#3b5bdb; --no:#c92a2a; --top:61px; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg:#14161a; --card:#1d2026; --text:#e8eaed; --muted:#9aa1ad; --line:#2f343d; --accent:#748ffc; --no:#ff8787; }
+    :root { --bg:#14161a; --card:#1d2026; --bubble:#262a31; --text:#e8eaed; --muted:#9aa1ad; --line:#2f343d; --accent:#e8eaed;
+            --pick:#748ffc; --no:#ff8787; }
   }
   * { box-sizing: border-box; }
-  body { margin:0; padding:24px 16px; background:var(--bg); color:var(--text);
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); overflow:hidden;
          font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  main { max-width: 640px; margin: 0 auto; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 20px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
-  input[type=file] { width:100%; color:var(--text); }
-  .field { margin-bottom:14px; }
-  .hint { color:var(--muted); font-size:13px; margin-top:6px; }
-  button.go { width:100%; padding:11px; border:0; border-radius:8px; background:var(--accent); color:#fff;
-              font:inherit; font-weight:600; cursor:pointer; }
-  button.go:disabled { opacity:.6; cursor:wait; }
-  #preview { display:none; max-width:100%; max-height:320px; border-radius:8px; margin-bottom:12px; }
-  #result:empty { display:none; }
-  /* Room below to scroll it up into view (showResult) before its words have arrived, clear of the bar. */
-  #result { scroll-margin-top:72px; margin-bottom:70vh; }
-  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior:smooth; } }
-  .caption { font-size:18px; }
-  .err { color:var(--no); }
-  .muted { color:var(--muted); font-size:13px; }
-  .label { margin-top:12px; }
-  .moods { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0; }
-  .chip { padding:5px 10px; border:1px solid var(--line); border-radius:999px; background:transparent;
-          color:var(--text); font:inherit; font-size:13px; cursor:pointer; }
-  .chip[aria-pressed=true] { border-color:var(--accent); background:var(--accent); color:#fff; }
-  .chip .pct { opacity:.7; margin-left:4px; }
-  .say { margin:14px 0 0; }
-  /* The Text and Voice switches: in reach however far down the page you are. */
-  .bar { position:sticky; top:0; z-index:1; display:flex; flex-wrap:wrap; align-items:center; gap:8px;
-         padding:8px 0; margin-bottom:8px; background:var(--bg); }
-  .switch, .stop { padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:var(--line);
-                   color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
-  .switch { min-width:92px; }
-  .switch[aria-pressed=true] { border-color:var(--accent); background:var(--accent); color:#fff; }
-  .switch[aria-pressed=true]::before { content:"✓ "; }
-  .stop { margin-left:auto; border-color:var(--no); background:transparent; color:var(--no); }
-  #notice { flex-basis:100%; }
-  #notice:empty { display:none; }
-  /* With Text off, the words are hidden, but not errors, what the app is doing, or the choices. */
-  .no-text :is(.caption, .say, .brainstorm, .idea .tag, .idea.written):not(.thinking, .err) { display:none; }
-  /* What the app is doing before its next sentence, e.g. "Letting it sink in…". */
-  .thinking { color:var(--muted); animation:pulse 1.4s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity:.35; } }
-  button.go.alt { background:transparent; color:var(--accent); border:1px solid var(--accent); }
-  .row { display:flex; gap:8px; align-items:stretch; }
   /* Without this, display rules like .row's would show [hidden] elements. */
   [hidden] { display:none !important; }
-  .row .go { flex:1; }
-  .row select { padding:0 8px; border:1px solid var(--line); border-radius:8px; background:var(--card);
-                color:var(--text); font:inherit; }
-  .brainstorm { margin-top:12px; font-size:13px; color:var(--muted); }
-  .brainstorm summary { cursor:pointer; }
-  .brainstorm ul { margin:4px 0 8px; padding-left:18px; }
-  .brainstorm p { margin:4px 0 8px; }
-  .idea { margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:8px; }
-  .idea .tag { font-size:12px; color:var(--muted); margin-bottom:6px; }
-  .story:empty { display:none; }
-  .story { margin-top:4px; }
-  .story h2 { font-size:18px; margin:0 0 8px; }
-  .story h3 { font-size:13px; color:var(--muted); font-weight:600; margin:12px 0 4px; }
+  button { font:inherit; color:inherit; }
+
+  /* The top bar: the name, and the Text and Voice switches. */
+  .top { height:var(--top); display:flex; align-items:center; gap:8px; padding:0 24px; border-bottom:1px solid var(--line); }
+  .brand { font-weight:700; margin-right:auto; }
+  .bar { display:flex; align-items:center; gap:8px; }
+  .switch, .stop { padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:transparent;
+                   cursor:pointer; min-height:44px; }
+  .switch { min-width:72px; }
+  .switch[aria-pressed=true] { border:2px solid var(--accent); font-weight:600; }
+  .switch[aria-pressed=true]::before { content:"✓ "; }
+  .stop { border-color:var(--no); color:var(--no); font-weight:600; }
+  #notice { font-size:13px; }
+  #notice:empty { display:none; }
+
+  .screen { height:calc(100% - var(--top)); }
+  .go, .plain { padding:11px 28px; border-radius:8px; cursor:pointer; min-height:44px; }
+  .go { border:0; background:var(--accent); color:var(--bg); font-weight:600; }
+  .go:disabled { opacity:.45; cursor:default; }
+  .plain { border:1px solid var(--line); background:transparent; padding:11px 18px; }
+  .plain:disabled { opacity:.45; cursor:default; }
+  .hint { color:var(--muted); font-size:13px; }
+  .err { color:var(--no); }
+  .muted { color:var(--muted); }
+
+  /* 1. Start */
+  #start { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; }
+  #start h1 { font-size:32px; margin:0 0 16px; }
+  #start .sub { margin:0 0 20px; }
+  .drop { width:560px; max-width:100%; padding:40px 32px 40px; border:2px dashed var(--muted); border-radius:16px;
+          background:var(--card); display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .drop.over { border-color:var(--pick); }
+  .drop-title { font-size:19px; font-weight:700; }
+  .drop .hint { font-size:15px; max-width:500px; }
+  .or { display:flex; align-items:center; gap:12px; color:var(--muted); width:280px; }
+  .or::before, .or::after { content:""; flex:1; border-top:1px solid var(--line); }
+
+  /* 2. Pictures chosen */
+  #pick { display:flex; align-items:center; justify-content:center; padding:24px; }
+  .chosen { width:640px; max-width:100%; }
+  .tiles { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:16px; }
+  .tile { position:relative; width:205px; height:160px; border-radius:10px; overflow:hidden; background:var(--card);
+          display:flex; align-items:center; justify-content:center; }
+  .tile img { width:100%; height:100%; object-fit:cover; }
+  .tile .name { padding:8px; font-size:13px; word-break:break-all; text-align:center; }
+  .tile .remove { position:absolute; top:6px; right:6px; width:44px; height:44px; border-radius:50%;
+                  border:1px solid var(--muted); background:var(--bg); font-size:20px; cursor:pointer; }
+  .tile.add { border:2px dashed var(--muted); background:transparent; cursor:pointer; }
+  .note { margin:0 0 12px; }
+  .where { border:0; padding:0; margin:0 0 16px; }
+  .where legend { padding:0; margin-bottom:8px; }
+  .options { display:flex; gap:12px; }
+  .option { flex:1; display:flex; align-items:center; gap:10px; padding:14px 16px; border:1px solid var(--line);
+            border-radius:8px; cursor:pointer; }
+  .option input { width:20px; height:20px; margin:0; accent-color:var(--pick); }
+  .actions { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+  .actions #describe { margin-left:auto; }
+
+  /* 3–5. Messages, the collection, and the story ideas beside them */
+  #chat { display:flex; }
+  .talk { flex:1; min-width:0; display:flex; flex-direction:column; }
+  #chat.with-ideas .talk { flex:0 0 600px; border-right:1px solid var(--line); }
+  .messages { flex:1; overflow-y:auto; padding:12px 0; }
+  .column { max-width:720px; margin:0 auto; padding:0 24px; }
+  #chat.with-ideas .column { max-width:none; }
+  .reply { display:flex; flex-direction:column; gap:10px; margin-bottom:10px; }
+  .sent { align-self:flex-end; width:220px; height:140px; border-radius:12px; overflow:hidden; background:var(--card);
+          display:flex; align-items:center; justify-content:center; }
+  .sent img { width:100%; height:100%; object-fit:cover; }
+  .sent .name { padding:8px; font-size:13px; word-break:break-all; }
+  .bubble { align-self:flex-start; max-width:556px; padding:10px 18px; border-radius:18px 18px 18px 4px; background:var(--bubble); }
+  .bubble p { margin:0; }
+  .bubble p + p { margin-top:8px; }
+  .reason { font-size:13px; }
+  .choices { display:flex; flex-direction:column; gap:10px; align-items:flex-start; }
+  .chips:empty { display:none; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:8px 14px; min-height:44px; border:1px solid var(--muted); border-radius:999px; background:transparent; cursor:pointer; }
+  .chip[aria-pressed=true] { border:2px solid var(--accent); }
+  .chip[aria-pressed=true]::before { content:"✓ "; }
+  .chip .pct { margin-left:4px; }
+  .row { display:flex; gap:8px; align-items:stretch; }
+  .row select { padding:0 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
+  .shelf { border-top:1px solid var(--line); padding:12px 0; }
+  .shelf .column { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  #shelf { display:contents; }
+  .thumb { width:72px; height:48px; border-radius:8px; overflow:hidden; background:var(--card); display:flex;
+           align-items:center; justify-content:center; font-size:11px; }
+  .thumb img { width:100%; height:100%; object-fit:cover; }
+
+  .ideas { flex:1; min-width:0; display:flex; flex-direction:column; padding:0 32px; }
+  .tabs { display:flex; border-bottom:1px solid var(--line); }
+  .tab { flex:1; padding:8px; border:0; border-bottom:4px solid transparent; background:transparent; cursor:pointer;
+         display:flex; flex-direction:column; align-items:center; }
+  .tab[aria-selected=true] { border-bottom-color:var(--accent); }
+  .panels { flex:1; overflow-y:auto; padding:16px 0; }
+  .tag { font-size:13px; color:var(--muted); margin-bottom:6px; }
+  .story h2 { font-size:24px; margin:0 0 12px; }
+  .story h3 { font-size:13px; color:var(--muted); font-weight:600; margin:12px 0 2px; }
   .story ul { margin:0; padding-left:18px; }
   .story p { margin:0; }
   .story .first { font-style:italic; }
+  .brainstorm { padding:12px 0; font-size:13px; color:var(--muted); max-height:40%; overflow-y:auto; }
+  .brainstorm summary { cursor:pointer; font-size:15px; }
+  .brainstorm ul { margin:4px 0 8px; padding-left:18px; }
+  .brainstorm p { margin:4px 0 8px; }
+
+  /* With Text off, the words are hidden, but not errors, what the app is doing, or the choices. */
+  .no-text :is(.say, .brainstorm, .story, .tag):not(.thinking, .err) { display:none; }
+  .no-text .bubble:not(:has(.thinking:not([hidden]), .err)) { display:none; }
+  /* What the app is doing before its next sentence, e.g. "Letting it sink in…". */
+  .thinking { color:var(--muted); animation:pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity:.35; } }
 </style>
 </head>
 <body>
-<main>
-  <h1>Image Recognizer</h1>
-  <p class="sub">Upload or paste an image and get a short description of what's in it.</p>
-
+<header class="top">
+  <span class="brand">Image Recognizer</span>
   {% if speaks %}
   <div class="bar" id="bar">
+    <div class="err" id="notice" role="status"></div>
+    <button type="button" class="stop" id="stop" hidden>Stop talking</button>
     <button type="button" class="switch" id="text" aria-pressed="true">Text</button>
     <button type="button" class="switch" id="voice" aria-pressed="false">Voice</button>
-    <button type="button" class="stop" id="stop" hidden>Stop talking</button>
-    <div class="err" id="notice" role="status"></div>
   </div>
   {% endif %}
+</header>
 
-  <form id="form" class="card">
-    <div class="field">
-      <input type="file" id="file" name="file" accept="image/*">
-      <div class="hint">…or paste an image from your clipboard (Ctrl/Cmd+V).</div>
+<input type="file" id="file" accept="image/*" multiple hidden>
+
+<section class="screen" id="start">
+  <h1>Image Recognizer</h1>
+  <p class="sub">Upload or paste one or more images and get a short description of each.</p>
+  <div class="drop" id="drop">
+    <svg width="28" height="36" viewBox="0 0 28 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".7">
+      <rect x="3" y="4" width="22" height="30" rx="4"/><path d="M9 2h10M9 14h10M9 20h10M9 26h6" stroke-linecap="round"/>
+    </svg>
+    <div class="drop-title">Paste or drop your pictures here</div>
+    <div class="hint">Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.</div>
+    <div class="or">or</div>
+    <button type="button" class="go" id="choose">Choose Files</button>
+  </div>
+</section>
+
+<section class="screen" id="pick" hidden>
+  <div class="chosen">
+    <div class="tiles" id="tiles"></div>
+    <p class="note" id="too-many" role="status" hidden>You can add up to 5 pictures at a time.</p>
+    <fieldset class="where" id="where" hidden>
+      <legend>Where should these pictures go?</legend>
+      <div class="options">
+        <label class="option"><input type="radio" name="where" value="add" id="add-to" autocomplete="off" checked> Add to collection</label>
+        <label class="option"><input type="radio" name="where" value="new" id="start-new" autocomplete="off"> Start a new collection</label>
+      </div>
+    </fieldset>
+    <div class="actions">
+      <button type="button" class="plain" id="back">Back</button>
+      <span id="count"></span>
+      <button type="button" class="go" id="describe">Describe images</button>
     </div>
-
-    <img id="preview" alt="Preview of the selected image">
-
-    <button class="go" id="go" type="submit">Describe image</button>
     {% if speaks %}
     <div class="hint" id="voice-hint">The voice comes out of the computer this app runs on.</div>
     {% endif %}
-  </form>
+  </div>
+</section>
 
-  <div id="result" class="card" aria-live="polite"></div>
-</main>
+<section class="screen" id="chat" hidden>
+  <div class="talk">
+    <div class="messages" id="messages"><div class="column" id="replies" aria-live="polite"></div></div>
+    <div class="shelf"><div class="column">
+      <div id="shelf"></div>
+      <button type="button" class="plain" id="add-pictures">+ Add pictures</button>
+    </div></div>
+  </div>
+  <aside class="ideas" id="ideas" hidden>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Story ideas"></div>
+    <div class="panels" id="panels"></div>
+    <details class="brainstorm" id="considered" hidden></details>
+  </aside>
+</section>
+
+<!-- The brainstorm button: on the newest reply that worked, moved there as replies come in. -->
+<template id="story-row-template">
+  <div class="row" id="story-row">
+    <button type="button" class="go" id="story-go">Brainstorm story ideas</button>
+    <select id="story-count" aria-label="Number of ideas"><option value="1">1 idea</option>
+      <option value="2">2 ideas</option><option value="3" selected>3 ideas</option></select>
+  </div>
+</template>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const form = $("form"), result = $("result"), preview = $("preview");
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const MAX_PICKED = 5;  // pictures described at a time
+const MAX_UPLOAD = {{ max_upload }};  // bytes the server takes per picture
+const TOO_BIG = `That file is too large (${Math.round(MAX_UPLOAD / 1024 / 1024)}MB max).`;  // as the server says it
+const CANT_SEE = "I can't recognize this picture, so it won't inspire a story.";
 
-function showPreview() {
-  const file = $("file").files[0];
-  preview.style.display = file ? "block" : "none";
-  if (file) preview.src = URL.createObjectURL(file); else preview.removeAttribute("src");
-}
-$("file").onchange = showPreview;
-
-// Paste an image from the clipboard (e.g. a screenshot) anywhere on the page.
-document.addEventListener("paste", (e) => {
-  const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
-  if (!item) return;
-  e.preventDefault();
-  const blob = item.getAsFile();
-  const ext = blob.type.split("/")[1] || "png";
-  const dt = new DataTransfer();
-  dt.items.add(new File([blob], `pasted.${ext}`, { type: blob.type }));
-  $("file").files = dt.files;
-  showPreview();
-});
-
-// Shrink big images before uploading them; the server would shrink them to
-// this size anyway. Unreadable files go up as-is for the server to report.
-const MAX_SIDE = 1600;
-async function shrink(file) {
-  let bitmap;
-  try { bitmap = await createImageBitmap(file); } catch { return file; }
-  const scale = MAX_SIDE / Math.max(bitmap.width, bitmap.height);
-  if (scale >= 1) return file;
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
-  return blob ? new File([blob], "image.jpg", { type: "image/jpeg" }) : file;
-}
-
-// What the app says about the picture, in its own words, each section shown
-// as soon as it's written (while Qwen writes the next): what it saw, how the
-// characters feel (only when it finds any), how it feels, and the story it
-// offers to write. The mood chips pick the story's mood and the genre chips
-// its genre (first one by default). `file` is the image that was described;
-// brainstorming sends it again, with its description.
-const SECTIONS = ["saw", "feelings", "i_feel", "story_intention"];
-
-// Text and Voice: how the app tells the user things, either or both, switched
-// at any time. Text shows or hides the words. Voice says them through the
-// speaker of the computer the app runs on (not this device's): switched on, it
-// starts with what the app has said so far; switched off, it stops mid-word.
-// The switches are only on the page when that computer has a speaker; without
+// ---- Text and Voice ----
+// How the app tells the user things, either or both, switched at any time.
+// Text shows or hides the words. Voice says them through the speaker of the
+// computer the app runs on (not this device's): switched on, it says what
+// comes next (nothing from before); switched off, it stops mid-word. The
+// switches are only on the page when that computer has a speaker; without
 // them (null), everything is text.
 let text = $("text"), voice = $("voice");
 const MAX_SPOKEN = {{ max_spoken }};  // characters the app says per request
-let told = { picture: [], stories: [] };  // what the app has said, for Voice to start from or say again
-let describing = false;
 let stopped = false;  // by "Stop talking": nothing more is said until the user asks for something
 let talking = false;  // the speaker is, as far as we know
 let turn = 0;         // goes up at each stop: what was to be said before it isn't
@@ -173,24 +233,8 @@ let watching = false;
 const isOn = (button) => button?.getAttribute("aria-pressed") === "true";
 const textOn = () => !text || isOn(text);
 
-function showButtons() {
-  $("go").disabled = describing;
-  $("go").textContent = describing ? "Describing…" : "Describe image";
-  if ($("stop")) $("stop").hidden = !talking;
-  if ($("again")) $("again").hidden = !isOn(voice) || talking || describing || !told.picture.length;
-}
-
 function notify(message) {
-  if (!$("bar")) return;
-  $("notice").textContent = message;
-  $("bar").hidden = !voice && !message;  // without switches, it's only there for the message
-}
-
-// Scroll to the result if it's below the window, or has too little of it to be
-// read in: under a tall picture, it'd otherwise look like nothing happened.
-function showResult() {
-  const { top, height } = result.getBoundingClientRect();
-  if (height && top > innerHeight * 0.6) result.scrollIntoView();
+  if ($("notice")) $("notice").textContent = message;
 }
 
 function switchText(on) {
@@ -200,7 +244,7 @@ function switchText(on) {
 
 function switchVoice(on) {
   voice.setAttribute("aria-pressed", on);
-  if (on) sayAgain(); else hush();
+  if (on) stopped = false; else hush();
   showButtons();
 }
 
@@ -211,21 +255,9 @@ function canAnswer() {
   return can;
 }
 
-// Something the app says, about the "picture" or in its "stories": text that's
-// already on the page, and is said too if Voice is on.
-function tell(about, words) {
-  told[about].push(words);
-  say([words]);
-}
-
+// Words already on the page, said too if Voice is on.
 function say(texts) {
   if (isOn(voice) && !stopped) pieces(texts).forEach(sayAloud);
-}
-
-function sayAgain() {
-  if (talking) hush();
-  stopped = false;
-  say([...told.picture, ...told.stories]);
 }
 
 // `texts` as one, cut into pieces short enough to say, between sentences if possible.
@@ -251,7 +283,7 @@ async function watch() {
     let now = false;  // if the app can't be reached, there's nothing to stop
     try { now = (await (await fetch("/speaking")).json()).speaking === true; } catch {}
     if (before === news) { talking = now; showButtons(); }
-    if (talking) await new Promise((resolve) => setTimeout(resolve, 400));
+    if (talking) await sleep(400);
   } while (talking);
   watching = false;
 }
@@ -310,85 +342,12 @@ function noVoice() {
 }
 
 if (voice) {
-  text.onclick = () => {
-    notify("");
-    switchText(!isOn(text));
-    if (isOn(text)) showResult();
-  };
+  text.onclick = () => { notify(""); switchText(!isOn(text)); };
   voice.onclick = () => { notify(""); switchVoice(!isOn(voice)); };
   $("stop").onclick = () => { notify(""); stopped = true; hush(); };
 }
 
-function startResult(file) {
-  result.innerHTML = `<div class="caption thinking" id="saw">Looking at the picture…</div>`
-    + `<p class="say" id="feelings" hidden></p>`
-    + `<p class="say" id="i_feel" hidden></p><div class="moods" id="moods"></div>`
-    + `<p class="say" id="story_intention" hidden></p><div class="moods" id="genres"></div>`
-    + `<button type="button" class="chip" id="again" hidden>Say it again</button>`
-    + `<div class="row" id="story-row" hidden><button type="button" class="go alt" id="story-go">Brainstorm story ideas</button>`
-    + `<select id="story-count" aria-label="Number of ideas"><option value="1">1 idea</option>`
-    + `<option value="2">2 ideas</option><option value="3" selected>3 ideas</option></select></div>`
-    + `<div class="story" id="story"></div>`;
-  let description = "";
-  const chip = (key, value, label, pressed) =>
-    `<button type="button" class="chip" data-${key}="${esc(value)}" aria-pressed="${pressed}">${label}</button>`;
-  // Each chip group has its own pick.
-  const pickable = (group) => group.querySelectorAll(".chip").forEach((c) => c.onclick = () =>
-    group.querySelectorAll(".chip").forEach((o) => o.setAttribute("aria-pressed", o === c)));
-
-  $("again").onclick = () => { notify(""); sayAgain(); };
-
-  let streamed = false, finished = false, failed = false;
-  // An error keeps what's already shown and is added below it.
-  const fail = (message) => {
-    failed = true;
-    result.querySelectorAll(".thinking").forEach((el) => { el.hidden = true; });
-    if (!streamed) { result.innerHTML = ""; }
-    result.insertAdjacentHTML("beforeend", `<p class="say err">${esc(message)}</p>`);
-    say([message]);
-  };
-
-  const onEvent = (event) => {
-    streamed = true;
-    if (event.error) return fail(event.error);
-    if (event.done) { finished = true; return; }
-    if (event.description) description = event.description;
-    // A status shows, pulsing, where its section's sentence will appear.
-    if (event.status) {
-      const el = $(event.for);
-      el.hidden = false; el.classList.add("thinking"); el.textContent = event.status;
-    }
-    if (event.characters && !event.characters.length) $("feelings").hidden = true;
-    if (event.moods) {
-      $("moods").innerHTML = event.moods.map((m, i) =>
-        chip("mood", m.mood, `${esc(m.mood)}<span class="pct">${Math.round(m.score * 100)}%</span>`, i === 0)).join("");
-      pickable($("moods"));
-    }
-    if (event.genres) {
-      $("genres").innerHTML = event.genres.map((g, i) => chip("genre", g, esc(g), i === 0)).join("");
-      pickable($("genres"));
-    }
-    for (const key of SECTIONS) {
-      if (event[key] === undefined) continue;
-      const el = $(key);
-      if (el.classList.contains("thinking")) { el.classList.remove("thinking"); el.textContent = ""; }
-      el.hidden = false;
-      el.textContent += event[key];
-      tell("picture", event[key]);
-    }
-  };
-  // The story button only appears once everything has arrived; a stream that
-  // ends without "done" was cut off.
-  const done = () => {
-    if (failed) return;
-    if (!finished) return fail("The connection was cut off before I finished. Please try again.");
-    $("story-row").hidden = false;
-    $("story-go").onclick = () => brainstorm(file, description,
-      result.querySelector("[data-mood][aria-pressed=true]")?.dataset.mood,
-      result.querySelector("[data-genre][aria-pressed=true]")?.dataset.genre, $("story-count").value);
-  };
-  return { onEvent, done, fail };
-}
+// ---- Talking to the server ----
 
 // POST a FormData and hand each JSON line of the streamed reply to onEvent
 // as it arrives. Errors before streaming starts come back as JSON.
@@ -428,68 +387,339 @@ async function post(url, body) {
   return json;
 }
 
-// Plan first (brainstorm + pick), then write each picked idea in turn so
-// results show up one by one instead of after the whole batch. An idea the
-// writer can't manage (422) is swapped for a spare rather than asked again.
-async function brainstorm(file, description, mood, genre, count) {
-  if (!canAnswer()) return;
-  const go = $("story-go"), out = $("story");
-  if (told.stories.length && talking) hush();  // about the last ideas
-  told.stories = [];
-  stopped = false;
-  go.disabled = true; go.textContent = "Brainstorming…";
-  out.innerHTML = '<span class="muted">Brainstorming… this takes a while.</span>';
-  try {
-    const form = new FormData();
-    form.append("file", file); form.append("description", description);
-    form.append("mood", mood); form.append("count", count);
-    if (genre) form.append("genre", genre);
-    const { options, rejected, ideas, spares } = await post("/story/plan", form);
+// Shrink big images before uploading them; the server would shrink them to
+// this size anyway. Unreadable files go up as-is for the server to report.
+const MAX_SIDE = 1600;
+async function shrink(file) {
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); } catch { return file; }
+  const scale = MAX_SIDE / Math.max(bitmap.width, bitmap.height);
+  if (scale >= 1) return file;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+  return blob ? new File([blob], "image.jpg", { type: "image/jpeg" }) : file;
+}
+
+// Text made safe to put in HTML, in an element or a quoted attribute.
+const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]); }
+
+// A picked picture, as a picture, or its file's name if it can't be shown.
+function pictureHtml({ file, url }, alt) {
+  return `<img src="${url}" alt="${esc(alt)}" data-name="${esc(file.name)}">`;
+}
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (img.tagName !== "IMG" || img.dataset.name === undefined) return;
+  const name = document.createElement("span");
+  name.className = "name"; name.textContent = img.dataset.name;
+  img.replaceWith(name);
+}, true);  // errors don't bubble, so they're caught on the way down
+
+// Keep the newest words in view, unless the user has scrolled up to read.
+const messages = $("messages");
+let following = true;
+messages.addEventListener("scroll", () => {
+  following = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
+});
+function follow() {
+  if (following) messages.scrollTop = messages.scrollHeight;
+}
+
+// ---- One picture and its reply ----
+// What the app says about the picture, in its own words, each section shown as
+// soon as it's written (while Qwen writes the next): what it saw, how the
+// characters feel (only when it finds any), how it feels, and the story it
+// offers to write. The mood chips pick the story's mood and the genre chips its
+// genre (first one by default); only the newest reply that worked offers them.
+const SECTIONS = ["saw", "feelings", "i_feel", "story_intention"];
+
+class Reply {
+  constructor(picture, number) {
+    this.picture = picture;  // { file, url } as picked
+    this.file = null;        // what was sent, shrunk; brainstorming sends it again
+    this.description = "";
+    this.ok = false;         // described to the end
+    this.el = document.createElement("div");
+    this.el.className = "reply";
+    this.el.innerHTML = `<div class="sent">${pictureHtml(picture, `Picture ${number}`)}</div>`
+      + `<div class="bubble"><p class="say caption thinking" data-part="saw">Looking at the picture…</p>`
+      + `<p class="say" data-part="feelings" hidden></p><p class="say" data-part="i_feel" hidden></p></div>`
+      + `<div class="choices" hidden><div class="chips" data-part="moods"></div>`
+      + `<div class="bubble" hidden><p class="say" data-part="story_intention"></p></div>`
+      + `<div class="chips" data-part="genres"></div><div class="slot"></div></div>`;
+  }
+
+  part(name) { return this.el.querySelector(`[data-part="${name}"]`); }
+
+  get choices() { return this.el.querySelector(".choices"); }
+
+  showChoices(on) { this.choices.hidden = !on; }
+
+  pick(kind) { return this.el.querySelector(`[data-${kind}][aria-pressed=true]`)?.dataset[kind]; }
+
+  // Describe the picture. Never throws: a failure is shown in the reply's place.
+  async load() {
+    let streamed = false, finished = false;
+    try {
+      this.file = await shrink(this.picture.file);
+      if (this.file.size > MAX_UPLOAD) throw new Error(TOO_BIG);  // never sent
+      const data = new FormData();
+      data.append("file", this.file);
+      await postStream("/analyze", data, (event) => {
+        if (event.error) throw new Error(event.error);
+        if (event.done) { finished = true; return; }
+        streamed = this.show(event) || streamed;
+        follow();
+      });
+      if (!finished) throw new Error("The connection was cut off before I finished. Please try again.");
+      this.ok = true;
+    } catch (err) {
+      this.fail(err.message, streamed);
+    }
+  }
+
+  // One event of the stream; true if it had words.
+  show(event) {
+    let words = false;
+    if (event.description) this.description = event.description;
+    // A status shows, pulsing, where its section's sentence will appear.
+    if (event.status) {
+      const el = this.part(event.for);
+      el.hidden = false; el.closest(".bubble").hidden = false;
+      el.classList.add("thinking"); el.textContent = event.status;
+    }
+    if (event.characters && !event.characters.length) {  // no one to say anything about
+      this.part("feelings").hidden = true; this.part("feelings").classList.remove("thinking");
+    }
+    const chip = (key, value, label, pressed) =>
+      `<button type="button" class="chip" data-${key}="${esc(value)}" aria-pressed="${pressed}">${label}</button>`;
+    if (event.moods) {
+      this.part("moods").innerHTML = event.moods.map((m, i) =>
+        chip("mood", m.mood, `${esc(m.mood)}<span class="pct">${Math.round(m.score * 100)}%</span>`, i === 0)).join("");
+      pickable(this.part("moods"));
+    }
+    if (event.genres) {
+      this.part("genres").innerHTML = event.genres.map((g, i) => chip("genre", g, esc(g), i === 0)).join("");
+      pickable(this.part("genres"));
+    }
+    for (const key of SECTIONS) {
+      if (event[key] === undefined) continue;
+      const el = this.part(key);
+      if (el.classList.contains("thinking")) { el.classList.remove("thinking"); el.textContent = ""; }
+      el.hidden = false; el.closest(".bubble").hidden = false;
+      el.textContent += event[key];
+      say([event[key]]);
+      words = true;
+    }
+    return words;
+  }
+
+  // Before any words, the picture can't be used; after some, they stay and the reason is added.
+  fail(reason, streamed) {
+    this.ok = false;
+    this.showChoices(false);
+    this.el.querySelectorAll(".thinking").forEach((el) => { el.classList.remove("thinking"); el.hidden = true; });
+    const bubble = this.el.querySelector(".bubble");
+    if (!streamed) {
+      bubble.innerHTML = `<p class="err">${CANT_SEE}</p>`;
+      say([CANT_SEE]);
+    }
+    bubble.insertAdjacentHTML("beforeend", `<p class="err reason">${esc(reason)}</p>`);
+    say([reason]);
+  }
+}
+
+// Each chip group has its own pick.
+const pickable = (group) => group.querySelectorAll(".chip").forEach((c) => c.onclick = () =>
+  group.querySelectorAll(".chip").forEach((o) => o.setAttribute("aria-pressed", o === c)));
+
+// ---- The collection: the replies in order ----
+// Pictures are described one at a time, in order, so their replies are said in
+// order and the story writer isn't kept busy by many at once.
+class Collection {
+  constructor() {
+    this.replies = [];
+    this.busy = false;  // describing: no more pictures, no brainstorming, idea writing waits
+  }
+
+  async describe(pictures, fresh) {
+    if (this.busy) return;
+    this.busy = true;  // before anything else, so a second click does nothing
+    if (fresh) this.clear();
+    showButtons();
+    try {
+      for (const picture of pictures) {
+        const reply = new Reply(picture, this.replies.length + 1);
+        this.replies.push(reply);
+        $("replies").append(reply.el);
+        $("shelf").insertAdjacentHTML("beforeend",
+          `<div class="thumb">${pictureHtml(picture, `Picture ${this.replies.length}`)}</div>`);
+        following = true;
+        this.choose(reply);  // its choices show as they arrive
+        follow();
+        await reply.load();
+        this.choose(this.newestOk());
+        follow();
+      }
+    } finally {
+      this.busy = false;
+      showButtons();
+    }
+  }
+
+  newestOk() { return this.replies.findLast((reply) => reply.ok) || null; }
+
+  // Only `reply` offers moods and genres, and the brainstorm button once it's done.
+  choose(reply) {
+    for (const each of this.replies) each.showChoices(each === reply);
+    if (reply?.ok) reply.el.querySelector(".slot").append(storyRow);
+    else storyRow.remove();
+    showButtons();
+  }
+
+  clear() {
+    for (const reply of this.replies) URL.revokeObjectURL(reply.picture.url);
+    this.replies = [];
+    storyRow.remove();
+    $("replies").innerHTML = "";
+    $("shelf").innerHTML = "";
+  }
+}
+
+// ---- Story ideas, in tabs beside the messages ----
+// Plan first (brainstorm + pick), then write each picked idea in turn so they
+// show up one by one. An idea the writer can't manage (422) is swapped for a
+// spare rather than asked again; one that still isn't written keeps its tab,
+// with the reason.
+// Brainstorming again, or a new collection, cancels the run in progress.
+class Ideas {
+  constructor() {
+    this.run = 0;
+    this.running = false;
+    this.reply = null;    // what the ideas are from
+    this.progress = "";   // shown on the brainstorm button while running
+    this.said = false;    // something about these ideas has been said out loud
+  }
+
+  clear() {
+    this.run++;
+    this.running = false;
+    this.reply = null;
+    $("tabs").innerHTML = ""; $("panels").innerHTML = ""; $("considered").innerHTML = "";
+    $("considered").hidden = true;
+    $("ideas").hidden = true;
+    $("chat").classList.remove("with-ideas");
+    showButtons();
+  }
+
+  async brainstorm(reply, mood, genre, count) {
+    if (collection.busy || !reply || !canAnswer()) return;
+    if (this.said && talking) hush();  // about the last ideas
+    this.clear();
+    const run = this.run, live = () => run === this.run;
+    this.said = false;
+    stopped = false;
+    this.running = true; this.reply = reply;
+    this.status("Brainstorming…");
+    $("ideas").hidden = false;
+    $("chat").classList.add("with-ideas");
+    $("panels").innerHTML = '<span class="muted">Brainstorming… this takes a while.</span>';
+    try {
+      const form = new FormData();
+      form.append("file", reply.file); form.append("description", reply.description);
+      form.append("mood", mood); form.append("count", count);
+      if (genre) form.append("genre", genre);
+      const { options, rejected, ideas, spares } = await post("/story/plan", form);
+      if (!live()) return;
+      this.considered(reply.description, options, rejected);
+      $("panels").innerHTML = "";
+      const tabs = ideas.map((_, i) => this.tab(i + 1));
+      tabs[0]?.select();
+      for (const [i, planned] of ideas.entries()) {
+        this.status(`Writing idea ${i + 1} of ${ideas.length}…`);
+        const tab = tabs[i];
+        let problem = "";
+        for (let current = planned; current; current = spares.shift()) {
+          while (collection.busy) await sleep(250);  // pictures first: they share the story writer
+          if (!live()) return;
+          tab.show(current.idea, current === planned ? "Writing…" : "That idea didn't work out. Trying another…");
+          try {
+            const { story } = await post("/story/write", { token: current.token });
+            if (!live()) return;
+            tab.ready(story);
+            this.said = true;
+            say([storyWords(story)]);
+            problem = "";
+            break;
+          } catch (err) {
+            if (!live()) return;
+            problem = err.message;
+            tab.fail(problem);
+            if (err.status !== 422) break;  // busy or rate-limited: a spare wouldn't help
+          }
+        }
+        if (problem) say([problem]);  // it stays in the idea's tab
+      }
+    } catch (err) {
+      if (live()) this.failed(err.message);
+    } finally {
+      if (live()) { this.running = false; showButtons(); }
+    }
+  }
+
+  status(progress) { this.progress = progress; showButtons(); }
+
+  failed(message) {
+    $("panels").innerHTML = `<p class="err">${esc(message)}</p>`;
+    say([message]);
+  }
+
+  considered(description, options, rejected) {
     const list = (values) => `<ul>${values.map((v) => `<li>${esc(v)}</li>`).join("")}</ul>`;
     const lists = Object.entries(options).map(([aspect, values]) =>
       `<div>${esc(aspect)}:</div>${list(values)}`
       + (rejected[aspect]?.length ? `<div>${esc(aspect)} rejected as not matching the picture:</div>${list(rejected[aspect])}` : "")
     ).join("");
-    out.innerHTML = `<details class="brainstorm"><summary>What was considered</summary>`
-      + `<div>What the picture shows:</div><p>${esc(description)}</p>${lists}</details>`;
-    const tag = (idea) => Object.values(idea).map(esc).join(" · ");
-    const cards = ideas.map(({ idea }) => {
-      const card = document.createElement("div");
-      card.className = "idea";
-      card.innerHTML = `<div class="tag">${tag(idea)}</div><div class="body muted">Waiting…</div>`;
-      out.append(card);
-      return card;
-    });
-    for (const [i, planned] of ideas.entries()) {
-      const body = cards[i].querySelector(".body");
-      go.textContent = `Writing idea ${i + 1} of ${ideas.length}…`;
-      let problem = "";
-      for (let current = planned; current; current = spares.shift()) {
-        if (!out.isConnected) return;  // a new image was described meanwhile
-        cards[i].querySelector(".tag").innerHTML = tag(current.idea);
-        body.className = "body muted";
-        body.textContent = current === planned ? "Writing…" : "That idea didn't work out. Trying another…";
-        try {
-          const { story } = await post("/story/write", { token: current.token });
-          if (!out.isConnected) return;
-          body.className = "body"; body.innerHTML = storyHtml(story);
-          cards[i].classList.add("written");
-          tell("stories", storyWords(story));
-          problem = "";
-          break;
-        } catch (err) {
-          problem = err.message;
-          body.className = "body err"; body.textContent = problem;
-          if (err.status !== 422) break;  // busy or rate-limited: a spare wouldn't help
-        }
-      }
-      if (problem && out.isConnected) say([problem]);
-    }
-  } catch (err) {
-    out.innerHTML = `<span class="err">${esc(err.message)}</span>`;
-    if (out.isConnected) say([err.message]);
-  } finally {
-    go.disabled = false; go.textContent = "Brainstorm again";
+    $("considered").innerHTML = `<summary>What was considered</summary>`
+      + `<div>What the picture shows:</div><p>${esc(description)}</p>${lists}`;
+    $("considered").hidden = false;
+  }
+
+  // Idea `number`'s tab, saying how it's going, and its panel.
+  tab(number) {
+    const button = document.createElement("button"), panel = document.createElement("div");
+    button.type = "button"; button.className = "tab"; button.setAttribute("role", "tab");
+    button.id = `idea-${number}`; button.setAttribute("aria-controls", `idea-${number}-panel`);
+    button.innerHTML = `<span>Idea ${number}</span><span class="status">Waiting…</span>`;
+    panel.id = `idea-${number}-panel`; panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", button.id);
+    panel.innerHTML = `<div class="muted">Waiting…</div>`;
+    $("tabs").append(button); $("panels").append(panel);
+    const status = (words) => { button.querySelector(".status").textContent = words; };
+    const tag = (idea) => `<div class="tag">${Object.values(idea).map(esc).join(" · ")}</div>`;
+    const select = () => {
+      for (const tab of $("tabs").children) tab.setAttribute("aria-selected", tab === button);
+      for (const each of $("panels").children) each.hidden = each !== panel;
+    };
+    button.onclick = select;
+    button.setAttribute("aria-selected", "false");
+    panel.hidden = true;
+    return {
+      select,
+      show(idea, doing) { status("Writing…"); panel.innerHTML = `${tag(idea)}<div class="muted">${esc(doing)}</div>`; },
+      ready(story) {
+        status("Ready");
+        panel.querySelector(".muted").outerHTML = `<div class="story">${storyHtml(story)}</div>`;
+      },
+      fail(problem) {
+        status("Failed");
+        panel.querySelector(".muted").outerHTML = `<p class="err">${esc(problem)}</p>`;
+      },
+    };
   }
 }
 
@@ -514,35 +744,115 @@ function storyWords({ title, characters, premise, want, obstacle, storyline, fir
   ].map((part) => (/[.!?]["'”’]?$/.test(part.trim()) ? part.trim() : `${part.trim()}.`)).join(" ");
 }
 
-function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+const storyRow = $("story-row-template").content.firstElementChild.cloneNode(true);
+const collection = new Collection(), ideas = new Ideas();
 
-form.onsubmit = async (e) => {
-  e.preventDefault();
-  if (describing || !canAnswer()) return;
-  let shown;
-  if (talking || isOn(voice)) hush();  // about the last picture
-  told = { picture: [], stories: [] };
-  stopped = false;
-  describing = true;
-  showButtons();
-  result.innerHTML = '<span class="muted">Working… the first request can take a few seconds.</span>';
-  showResult();
-  try {
-    const file = $("file").files[0] && await shrink($("file").files[0]);
-    const data = new FormData();
-    if (file) data.append("file", file);
-    shown = startResult(file);
-    await postStream("/analyze", data, shown.onEvent);
-    shown.done();
-  } catch (err) {
-    if (shown) shown.fail(err.message);
-    else result.innerHTML = `<span class="err">${esc(err.message)}</span>`;
-  } finally {
-    describing = false;
-    showButtons();
-  }
+storyRow.querySelector("#story-go").onclick = () => {
+  const reply = collection.newestOk();
+  ideas.brainstorm(reply, reply?.pick("mood"), reply?.pick("genre"), storyRow.querySelector("#story-count").value);
 };
 
+function showButtons() {
+  if ($("stop")) $("stop").hidden = !talking;
+  $("add-pictures").disabled = collection.busy;
+  const go = storyRow.querySelector("#story-go");
+  const theseIdeas = ideas.reply && ideas.reply === collection.newestOk();
+  go.disabled = collection.busy || (ideas.running && theseIdeas);
+  go.textContent = ideas.running && theseIdeas ? ideas.progress
+    : theseIdeas ? "Brainstorm again" : "Brainstorm story ideas";
+}
+
+// ---- Screens and choosing pictures ----
+
+function showScreen(name) {
+  for (const id of ["start", "pick", "chat"]) $(id).hidden = id !== name;
+}
+
+let picked = [];  // { file, url } for each picture chosen, before describing them
+
+function addPictures(files) {
+  files = [...files];
+  if (collection.busy || !files.length) return;  // not while others are being described
+  const room = MAX_PICKED - picked.length;
+  picked.push(...files.slice(0, Math.max(room, 0)).map((file) => ({ file, url: URL.createObjectURL(file) })));
+  $("too-many").hidden = files.length <= room;
+  showPicker();
+}
+
+function showPicker() {
+  const n = picked.length;
+  $("tiles").innerHTML = picked.map((picture, i) =>
+    `<div class="tile">${pictureHtml(picture, `Picture ${i + 1}`)}`
+    + `<button type="button" class="remove" data-remove="${i}" aria-label="Remove picture ${i + 1}">✕</button></div>`
+  ).join("") + (n < MAX_PICKED ? `<button type="button" class="tile add" id="add-more">+ Add more</button>` : "");
+  $("tiles").querySelectorAll("[data-remove]").forEach((button) => button.onclick = () => {
+    URL.revokeObjectURL(picked.splice(Number(button.dataset.remove), 1)[0].url);
+    $("too-many").hidden = true;
+    showPicker();
+  });
+  if ($("add-more")) $("add-more").onclick = () => $("file").click();
+  $("where").hidden = !collection.replies.length;  // the first time, there's nothing to add to
+  $("count").textContent = `${n} picture${n === 1 ? "" : "s"} chosen · up to ${MAX_PICKED} at a time`;
+  $("describe").disabled = !n;
+  showScreen("pick");
+}
+
+// Leave without the pictures: back to the collection, or the start the first time.
+function back() {
+  for (const { url } of picked) URL.revokeObjectURL(url);
+  picked = [];
+  $("too-many").hidden = true;
+  $("add-to").checked = true;
+  showScreen(collection.replies.length ? "chat" : "start");
+}
+
+function describePicked() {
+  if (collection.busy || !picked.length || !canAnswer()) return;
+  const fresh = !collection.replies.length || $("start-new").checked;
+  const pictures = picked;
+  picked = [];
+  $("too-many").hidden = true;
+  $("add-to").checked = true;
+  if (talking || isOn(voice)) hush();  // about the last pictures
+  stopped = false;
+  if (fresh) ideas.clear();
+  showScreen("chat");
+  collection.describe(pictures, fresh);
+}
+
+$("choose").onclick = () => $("file").click();
+$("add-pictures").onclick = () => { if (!collection.busy) $("file").click(); };
+$("file").onchange = () => { addPictures($("file").files); $("file").value = ""; };
+$("back").onclick = back;
+$("describe").onclick = describePicked;
+
+// Paste pictures from the clipboard (e.g. a screenshot) anywhere on the page.
+document.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.items || [])].filter((i) => i.type.startsWith("image/")).map((item) => {
+    const blob = item.getAsFile();
+    return new File([blob], `pasted.${blob.type.split("/")[1] || "png"}`, { type: blob.type });
+  });
+  if (!files.length) return;
+  e.preventDefault();
+  addPictures(files);
+});
+
+// Drop pictures anywhere; the start screen's box shows where.
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+document.addEventListener("dragover", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();  // or the browser opens the file instead of this page
+  $("drop").classList.toggle("over", $("drop").contains(e.target));
+});
+document.addEventListener("dragleave", () => $("drop").classList.remove("over"));
+document.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  $("drop").classList.remove("over");
+  addPictures(e.dataTransfer.files);
+});
+
+showButtons();
 watch();  // it may still be talking from before the page was loaded
 </script>
 </body>

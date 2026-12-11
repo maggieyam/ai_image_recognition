@@ -1,17 +1,18 @@
 # Image Recognizer
 
-Find out what's in a picture. Upload an image or paste a screenshot, and get a short plain-English description.
+Find out what's in a picture. Upload images or paste a screenshot, and get a short plain-English description of each.
 
 ## How to use
 
-1. Upload an image, or paste one with Ctrl/Cmd+V.
-2. Click **Describe image**. It comes a part at a time: what it saw, how the people in the picture look (if there are any), how the picture makes it feel, with its top three moods, and an offer to write you a story. On a laptop the first part takes about 15 seconds.
-3. Optionally pick a mood and a genre and click **Brainstorm story ideas** for 1–3 short story pitches. Expect about half a minute, plus 15–30 seconds per idea.
+1. Paste or drop pictures onto the page, or click **Choose Files**. Up to 5 at a time: remove any you don't want, **+ Add more**, or go **Back**.
+2. Click **Describe images**. Each picture gets its own reply, in order, a part at a time: what it saw, how the people in the picture look (if there are any), how the picture makes it feel, with its top three moods, and an offer to write you a story. On a laptop the first part takes about 15 seconds.
+3. Optionally pick a mood and a genre on the newest reply and click **Brainstorm story ideas** for 1–3 short story pitches, from the newest picture. They show in tabs beside the replies, each saying whether it's Waiting…, Writing…, Ready or Failed (with the reason). Expect about half a minute, plus 15–30 seconds per idea.
+4. **+ Add pictures**, at the bottom, adds more to your collection: choose **Add to collection** to put their replies below the others, or **Start a new collection** to clear the old pictures, replies and ideas. Story ideas stay until you brainstorm again. Reloading the page clears everything.
 
-**Text** and **Voice**, at the top, set how the app tells you things, story ideas and errors included. Have either or both on, and switch them whenever you like: blue with a ✓ is on, grey is off. Text starts on.
+**Text** and **Voice**, at the top, set how the app tells you things, story ideas and errors included. Have either or both on, and switch them whenever you like: a ✓ means on. Text starts on.
 
-- **Text** shows or hides the words. The moods and genres to pick from, what the app is doing, and errors always show.
-- **Voice** says them out loud. Turn it on and it starts with what's been said so far; turn it off and it stops. **Stop talking**, there while it's speaking, stops it but leaves Voice on for the next thing you ask for. **Say it again** starts over. If something can't be said, Text comes on.
+- **Text** shows or hides the words. The pictures, the moods and genres to pick from, what the app is doing, and errors always show.
+- **Voice** says them out loud. Turn it on and it speaks what comes next, not what's already been said; turn it off and it stops. **Stop talking**, there while it's speaking, stops it but leaves Voice on for the next thing you ask for. If something can't be said, Text comes on.
 
 The voice comes out of the computer the app runs on. If that computer can't speak, or the app is served to other people without `SPEAK_ALOUD=1`, there's nothing to switch, and everything is in text.
 

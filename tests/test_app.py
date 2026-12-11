@@ -126,6 +126,28 @@ def test_asked_to_speak_on_a_machine_with_a_speaker_the_page_offers_it(monkeypat
         sys.modules.pop("app", None)
 
 
+def test_the_page_is_given_the_upload_limit_so_it_never_sends_a_bigger_file(web):
+    page = web.app.test_client().get("/").get_data(as_text=True)
+    assert f"MAX_UPLOAD = {16 * 1024 * 1024};" in page
+    assert web.app.config["MAX_CONTENT_LENGTH"] == 16 * 1024 * 1024  # the server's own limit is the same
+
+
+def test_a_file_over_the_upload_limit_is_refused_with_its_reason(web):
+    big = io.BytesIO(b"x" * (16 * 1024 * 1024 + 1))
+    response = web.app.test_client().post("/analyze", data={"file": (big, "junk.bin")})
+    assert response.status_code == 413 and response.get_json() == {"error": "That file is too large (16MB max)."}
+    assert web.brain.perceived == []
+
+
+def test_a_minute_of_pictures_can_be_said_out_loud_but_not_more(web):
+    # Each reply is said in up to 4 requests: 10 pictures a minute need 40, plus the ideas.
+    web.brain.mouth = "a mouth"
+    client = web.app.test_client()
+    said = [client.post("/speak", json={"text": f"Line {n}."}).status_code for n in range(61)]
+    assert said[:60] == [200] * 60 and said[60] == 429
+    assert len(web.brain.said_aloud) == 60
+
+
 def test_what_the_user_asks_to_hear_is_said_out_loud_and_a_hush_stops_it(web):
     web.brain.mouth = "a mouth"
     client = web.app.test_client()

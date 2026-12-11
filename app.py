@@ -15,9 +15,10 @@ from senses import eye
 MAX_DESCRIPTION = 2000  # detailed descriptions run to about 700 characters
 IDEA_SECONDS = 60 * 60  # how long a planned idea can still be written
 MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anything longer
+MAX_UPLOAD = 16 * 1024 * 1024  # bytes per request; the page never sends a bigger file
 
 app = Flask(__name__, template_folder="web")
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16MB uploads
+app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
 app.json.sort_keys = False  # keep story ideas in aspect order (genre, then characters)
 # Behind a hosting proxy the real client IP is in X-Forwarded-For (needed for rate limiting).
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
@@ -42,7 +43,7 @@ signer = URLSafeTimedSerializer(os.environ.get("SECRET_KEY") or os.urandom(32))
 def index():
     # The page only offers Text and Voice to choose from when there's a mouth to speak with.
     response = app.make_response(render_template(
-        "index.html", speaks=brain.mouth is not None, max_spoken=MAX_SPOKEN
+        "index.html", speaks=brain.mouth is not None, max_spoken=MAX_SPOKEN, max_upload=MAX_UPLOAD
     ))
     # Always fetch the current page: a cached copy talks to the server in an
     # outdated way after an update.
@@ -171,7 +172,8 @@ def story_write():
 
 
 @app.post("/speak")
-@limiter.limit("40 per minute; 400 per day")  # up to four things are said about each picture, and one or two per story
+# Up to four things are said about each picture: 10 pictures a minute need 40, plus the story ideas.
+@limiter.limit("60 per minute; 400 per day")
 def speak():
     """
     The user would like to hear this out loud: a hint, which the brain takes

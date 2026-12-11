@@ -1,6 +1,6 @@
 """
-End-to-end tests for the UI redesign (#19, tests designed in #25), in headless
-Chrome at 1280 px.
+End-to-end tests for choosing pictures, their replies and story ideas (#19,
+tests designed in #25), in headless Chrome at 1280 px.
 
 - E1 uses the real page, server and models, and watches what the page asks to
   say out loud (nothing comes out of the speaker).
@@ -12,15 +12,15 @@ Chrome at 1280 px.
 Not part of the default `pytest` run (the file name doesn't start with
 "test_"). Run the mocked ones anywhere:
 
-    pytest tests/e2e/ui_redesign.py -k "not e1_"
+    pytest tests/e2e/pictures_to_story_ideas.py -k "not e1_"
 
 and E1 on the Mac, with the app running:
 
     python app.py
-    pytest tests/e2e/ui_redesign.py -k e1_
+    pytest tests/e2e/pictures_to_story_ideas.py -k e1_
 
 Needs `pip install playwright` (it uses the installed Google Chrome). E1 needs
-2 own or public-domain pictures in data/e2e/ui-redesign/ (git-ignored: never
+2 own or public-domain pictures in data/e2e/pictures-to-story-ideas/ (git-ignored: never
 put them in the repo) and skips without them. Copies and the text file are made
 in a temporary folder. E2E_URL changes the real app's address
 (http://127.0.0.1:8000).
@@ -38,7 +38,7 @@ playwright = pytest.importorskip("playwright.sync_api")
 
 REPO = Path(__file__).resolve().parents[2]
 URL = os.environ.get("E2E_URL", "http://127.0.0.1:8000")
-FOLDER = REPO / "data" / "e2e" / "ui-redesign"
+FOLDER = REPO / "data" / "e2e" / "pictures-to-story-ideas"
 PICTURES = sorted(p for p in FOLDER.glob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}) \
     if FOLDER.is_dir() else []
 real = pytest.mark.skipif(len(PICTURES) < 2, reason=f"needs 2 pictures in {FOLDER}")

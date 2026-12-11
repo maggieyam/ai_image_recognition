@@ -438,3 +438,21 @@ def test_an_idea_that_fails_to_write_keeps_its_tab_with_the_error_and_says_it(fa
     assert panel.locator(".err").all_inner_texts() == [busy]
     assert panel.locator(".tag").inner_text() == "mystery · idea 1"  # what the idea was
     assert busy in fake.said
+
+
+def test_a_file_name_with_quotes_stays_a_name(fake, tmp_path):
+    # A name can't add attributes to the picture: not on screen 2, in the reply, or on the shelf.
+    page, name = fake.page, 'x" onload="window.hit=1" y=\'z\' <b>&amp;.png'
+    picture = tmp_path / "quoted.png"
+    shutil.copy(made_picture(tmp_path), picture)
+    page.evaluate(f"""(files) => {{
+        const dt = ({_TRANSFER})(files);
+        document.getElementById("drop").dispatchEvent(new DragEvent("drop", {{ dataTransfer: dt, bubbles: true, cancelable: true }}));
+    }}""", [[_files_js([picture])[0][0], name, "image/png"]])
+    assert tiles(page) == [name]
+    describe_chosen(page, 1, 1)
+    assert names(page) == [name]
+    shown = page.eval_on_selector_all(
+        "img[data-name]", "els => els.map((e) => [e.dataset.name, e.getAttributeNames().sort().join(' ')])")
+    assert len(shown) >= 2 and all(s == [name, "alt data-name src"] for s in shown), shown
+    assert page.evaluate("() => window.hit") is None

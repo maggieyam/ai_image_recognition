@@ -403,7 +403,9 @@ async function shrink(file) {
   return blob ? new File([blob], "image.jpg", { type: "image/jpeg" }) : file;
 }
 
-function esc(s) { const d = document.createElement("div"); d.textContent = s; return d.innerHTML; }
+// Text made safe to put in HTML, in an element or a quoted attribute.
+const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]); }
 
 // A picked picture, as a picture, or its file's name if it can't be shown.
 function pictureHtml({ file, url }, alt) {

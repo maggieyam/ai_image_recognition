@@ -14,7 +14,7 @@ Find out what's in a picture. Upload images or paste a screenshot, and get a sho
 - **Text** shows or hides the words. The pictures, the moods and genres to pick from, what the app is doing, and errors always show.
 - **Voice** says them out loud. Turn it on and it speaks what comes next, not what's already been said; turn it off and it stops. **Stop talking**, there while it's speaking, stops it but leaves Voice on for the next thing you ask for. If something can't be said, Text comes on.
 
-The voice comes out of the computer the app runs on. If that computer can't speak, or the app is served to other people without `SPEAK_ALOUD=1`, there's nothing to switch, and everything is in text.
+The voice comes out of the computer the app runs on. If that computer can't speak, there's nothing to switch, and everything is in text.
 
 ## Good to know
 
@@ -23,11 +23,10 @@ The voice comes out of the computer the app runs on. If that computer can't spea
 - **Moods are the app's own reaction**, picked from a fixed list. It can feel differently about a picture than you do.
 - **Story ideas are made up**, starting from the picture and the mood you picked.
 - **Images:** common formats such as JPG and PNG, up to 16 MB. They aren't saved.
-- **Free demo limits:** 10 requests per minute and 100 per day per visitor. The first request after a quiet period can be slow.
 
 ## Run it yourself
 
-Everything runs on your own computer, so there are no limits and your images never leave it.
+The app runs only on your own computer: other computers can't reach it, and your images never leave it.
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
@@ -61,16 +60,10 @@ Check that this prints `True` and a list with `CUDAExecutionProvider` in it:
 python -c "import torch, onnxruntime as o; print(torch.cuda.is_available(), o.get_available_providers())"
 ```
 
-To serve it to other people, use gunicorn with one worker, since each worker loads its own copy of the models:
-
-```bash
-SECRET_KEY=change-me gunicorn -w 1 --threads 4 -b 0.0.0.0:8000 app:app
-```
+Settings, as environment variables for `python app.py`:
 
 | Setting | What it does |
 |---|---|
-| `SECRET_KEY` | Signs the story ideas the server hands out. Without it, ideas planned before a restart can't be written. |
-| `SPEAK_ALOUD=1` | Lets a served app speak through its machine's speaker, for a robot, say. It's off under gunicorn otherwise, because any visitor could make that machine talk. |
 | `VOICE` | The voice it speaks in: `piper`, the only one so far. |
 | `LANGUAGE_MODEL` | The model that puts things into words and writes stories: `smollm3` (the usual one) or `qwen-1.5b`, smaller but leaves about 1 story idea in 10 unwritten. |
 | `PORT` | The port `python app.py` listens on (8000). |
@@ -110,7 +103,7 @@ brain/
   affect/        mood.py                   how the picture makes the app feel
   language/      speech.py  sentences.py   putting what it has to say into words
   imagination/   story.py                  story ideas
-app.py                                     the web server: requests, limits, signed ideas
+app.py                                     the web server: requests, and checks on what they send
 web/                                       the page
 ```
 

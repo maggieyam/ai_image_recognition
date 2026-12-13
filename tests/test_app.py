@@ -13,7 +13,7 @@ class FakeBrain:
     """Stands in for the brain, so the web server is tested without any model."""
 
     def __init__(self, mouth=None, voice=None, language_model=None):
-        self.perceived, self.fails, self.busy = [], False, False
+        self.perceived, self.fails, self.busy, self.written = [], False, False, []
         self.mouth, self.voice, self.said_aloud, self.hushed = mouth, voice, [], 0
         self.language_model = language_model
 
@@ -24,9 +24,14 @@ class FakeBrain:
             raise RuntimeError("a model crashed")
         yield {"saw": "I saw a grey cat."}
 
+    def plan_stories(self, image, description, mood, count, genre=None):
+        ideas = [{"genre": genre or "comedy", "characters": f"friends {n}"} for n in range(2 * count)]
+        return {"options": {}, "rejected": {}, "ideas": ideas[:count], "spares": ideas[count:]}
+
     def write_story(self, description, mood, idea):
         if self.busy:
             raise Busy
+        self.written.append((description, mood, idea))
         return {"title": f"{mood} {idea['genre']}"}
 
     def say_aloud(self, text):
@@ -39,6 +44,14 @@ class FakeBrain:
 
     def hush(self):
         self.hushed += 1
+
+
+@pytest.fixture(autouse=True)
+def no_speaker(monkeypatch):
+    """The computer running the tests has no speaker, unless a test gives it one."""
+    from effectors import mouth
+
+    monkeypatch.setattr(mouth, "find", lambda: None)
 
 
 @pytest.fixture
@@ -91,14 +104,51 @@ def test_a_failure_partway_ends_the_stream_with_an_error_not_done(web):
     assert "caption" in lines[0] and "error" in lines[-1] and {"done": True} not in lines
 
 
+IDEA = {"genre": "comedy", "characters": "two friends"}
+
+
+def test_planned_ideas_come_as_plain_data_to_send_back(web):
+    planned = web.app.test_client().post("/story/plan", data={
+        "file": (picture(), "cat.png"), "description": "A grey cat.", "mood": "cozy", "count": "2"})
+    assert planned.status_code == 200
+    body = planned.get_json()
+    assert body["ideas"] == [{"idea": {"genre": "comedy", "characters": f"friends {n}"}} for n in range(2)]
+    assert body["spares"] == [{"idea": {"genre": "comedy", "characters": f"friends {n}"}} for n in range(2, 4)]
+
+
+def test_an_idea_sent_back_is_written(web):
+    wrote = web.app.test_client().post(
+        "/story/write", json={"description": " A grey cat. ", "mood": "cozy", "idea": IDEA})
+    assert wrote.status_code == 200 and wrote.get_json() == {"story": {"title": "cozy comedy"}}
+    assert web.brain.written == [("A grey cat.", "cozy", IDEA)]
+
+
+@pytest.mark.parametrize("sent", [
+    {"description": "A grey cat.", "mood": "grumpy", "idea": IDEA},  # an unknown mood
+    {"description": "A grey cat.", "mood": "cozy", "idea": {"characters": "two friends"}},  # no genre
+    {"description": "a" * 2001, "mood": "cozy", "idea": IDEA},  # a description that's too long
+    {"description": "   ", "mood": "cozy", "idea": IDEA},
+    {"description": "A grey cat.", "mood": "cozy", "idea": {"genre": "cooking", "characters": "two friends"}},
+    {"description": "A grey cat.", "mood": "cozy", "idea": {"genre": ["comedy"], "characters": "two friends"}},
+    {"description": "A grey cat.", "mood": "cozy", "idea": {"genre": "comedy", "characters": ["two friends"]}},
+    {"description": "A grey cat.", "mood": "cozy", "idea": {**IDEA, "premise": "an extra part"}},
+    {"description": "A grey cat.", "mood": "cozy", "idea": "comedy"},
+    {"description": "A grey cat.", "mood": "cozy"},
+])
+def test_an_idea_of_the_wrong_shape_is_refused_with_its_reason_and_nothing_is_written(web, sent):
+    refused = web.app.test_client().post("/story/write", json=sent)
+    assert refused.status_code == 400 and refused.get_json()["error"]
+    assert web.brain.written == []
+
+
 def test_the_page_is_told_when_the_brain_is_busy_with_another_story(web):
     web.brain.busy = True
-    token = web.signer.dumps({"description": "A grey cat.", "mood": "cozy", "idea": {"genre": "comedy"}})
-    busy = web.app.test_client().post("/story/write", json={"token": token})
+    sent = {"description": "A grey cat.", "mood": "cozy", "idea": IDEA}
+    busy = web.app.test_client().post("/story/write", json=sent)
     assert busy.status_code == 503 and "busy" in busy.get_json()["error"]
 
 
-def test_served_to_others_the_app_has_no_mouth_unless_its_asked_to_speak(web):
+def test_without_a_speaker_the_app_has_no_mouth_and_everything_is_in_text(web):
     assert web.brain.mouth is None
     page = web.app.test_client().get("/").get_data(as_text=True)
     assert 'id="voice"' not in page and 'id="text"' not in page  # nothing to choose: it's all text
@@ -107,10 +157,9 @@ def test_served_to_others_the_app_has_no_mouth_unless_its_asked_to_speak(web):
     assert spoke.get_json() == {"aloud": False}
 
 
-def test_asked_to_speak_on_a_machine_with_a_speaker_the_page_offers_it(monkeypatch):
+def test_on_a_machine_with_a_speaker_the_page_offers_it(monkeypatch):
     from effectors import mouth
 
-    monkeypatch.setenv("SPEAK_ALOUD", "1")
     monkeypatch.setenv("VOICE", "piper")
     monkeypatch.setattr(mouth, "find", lambda: "a mouth")
     monkeypatch.setattr(brain.brain, "Brain", FakeBrain)
@@ -139,13 +188,13 @@ def test_a_file_over_the_upload_limit_is_refused_with_its_reason(web):
     assert web.brain.perceived == []
 
 
-def test_a_minute_of_pictures_can_be_said_out_loud_but_not_more(web):
-    # Each reply is said in up to 4 requests: 10 pictures a minute need 40, plus the ideas.
+def test_requests_are_never_refused_for_coming_too_often(web):
     web.brain.mouth = "a mouth"
     client = web.app.test_client()
     said = [client.post("/speak", json={"text": f"Line {n}."}).status_code for n in range(61)]
-    assert said[:60] == [200] * 60 and said[60] == 429
-    assert len(web.brain.said_aloud) == 60
+    described = [analyze(web, picture())[0].status_code for _ in range(11)]
+    assert said == [200] * 61 and described == [200] * 11
+    assert len(web.brain.said_aloud) == 61 and len(web.brain.perceived) == 11
 
 
 def test_what_the_user_asks_to_hear_is_said_out_loud_and_a_hush_stops_it(web):

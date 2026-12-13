@@ -10,14 +10,14 @@ tests designed in #25), in headless Chrome at 1280 px.
 - E6 (each screen matches its wireframe in #19) is a manual check.
 
 Not part of the default `pytest` run (the file name doesn't start with
-"test_"). Run the mocked ones anywhere:
+"test_"). Run the mocked ones anywhere, as CI does on every PR push:
 
-    pytest tests/e2e/pictures_to_story_ideas.py -k "not e1_"
+    pytest tests/e2e -o python_files="*.py" -m "not real" --fail-on-skip
 
-and E1 on the Mac, with the app running:
+and E1 (marked real) on the Mac, with the app running:
 
     python app.py
-    pytest tests/e2e/pictures_to_story_ideas.py -k e1_
+    pytest tests/e2e/pictures_to_story_ideas.py -m real
 
 Needs `pip install playwright` (it uses the installed Google Chrome). E1 needs
 2 own or public-domain pictures in data/e2e/pictures-to-story-ideas/ (git-ignored: never
@@ -41,7 +41,12 @@ URL = os.environ.get("E2E_URL", "http://127.0.0.1:8000")
 FOLDER = REPO / "data" / "e2e" / "pictures-to-story-ideas"
 PICTURES = sorted(p for p in FOLDER.glob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}) \
     if FOLDER.is_dir() else []
-real = pytest.mark.skipif(len(PICTURES) < 2, reason=f"needs 2 pictures in {FOLDER}")
+
+
+def real(test):
+    """A test of the real app, with its models and pictures. CI leaves it out with -m "not real"."""
+    return pytest.mark.real(pytest.mark.skipif(len(PICTURES) < 2, reason=f"needs 2 pictures in {FOLDER}")(test))
+
 
 CANT_SEE = "I can't recognize this picture, so it won't inspire a story."
 PICTURE_SECONDS = 180  # a real reply on a laptop takes about 15 s; more when the models are cold

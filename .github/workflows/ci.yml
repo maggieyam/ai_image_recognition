@@ -50,4 +50,9 @@ jobs:
         run: pip install pytest playwright jinja2 pillow
 
       - name: Run every mocked end-to-end test, in headless Chrome
-        run: python -m pytest tests/e2e -o python_files="*.py" -m "not real" --fail-on-skip
+        # Fails if any test or file is skipped (Playwright missing, say), as well as on a failed test.
+        # shell: bash adds pipefail, so pytest's failure isn't hidden by tee's success.
+        shell: bash
+        run: |
+          python -m pytest tests/e2e -o python_files="*.py" -m "not real" -rs | tee pytest.log
+          ! grep -q "^SKIPPED" pytest.log

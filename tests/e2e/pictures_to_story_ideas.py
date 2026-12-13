@@ -12,7 +12,7 @@ tests designed in #25), in headless Chrome at 1280 px.
 Not part of the default `pytest` run (the file name doesn't start with
 "test_"). Run the mocked ones anywhere, as CI does on every PR push:
 
-    pytest tests/e2e -o python_files="*.py" -m "not real" --fail-on-skip
+    pytest tests/e2e -o python_files="*.py" -m "not real"
 
 and E1 (marked real) on the Mac, with the app running:
 

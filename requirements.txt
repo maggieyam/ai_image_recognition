@@ -4,8 +4,6 @@ numpy
 Pillow
 llama-cpp-python  # builds llama.cpp from source on install: with Metal on a Mac, but CUDA needs a setting (README)
 flask
-flask-limiter
-gunicorn
 emotiefflib  # facial-emotion model (ONNX); weights download to ~/.emotiefflib
 opencv-python  # YuNet face detector; its model downloads to models/
 piper-tts  # the voice (GPL-3.0-or-later); its weights download to the Hugging Face cache

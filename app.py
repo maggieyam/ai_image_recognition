@@ -2,10 +2,6 @@ import json
 import os
 
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
-from flask_limiter import Limiter
-from flask_limiter.util import get_remote_address
-from itsdangerous import BadSignature, URLSafeTimedSerializer
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 from brain.brain import GENRES, MAX_IDEAS, MOODS, Brain, Busy
 from effectors import mouth
@@ -13,35 +9,22 @@ from senses import eye
 
 # Bound on the description the page sends back, to keep prompts small.
 MAX_DESCRIPTION = 2000  # detailed descriptions run to about 700 characters
-IDEA_SECONDS = 60 * 60  # how long a planned idea can still be written
 MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anything longer
 MAX_UPLOAD = 16 * 1024 * 1024  # bytes per request; the page never sends a bigger file
 
 app = Flask(__name__, template_folder="web")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
 app.json.sort_keys = False  # keep story ideas in aspect order (genre, then characters)
-# Behind a hosting proxy the real client IP is in X-Forwarded-For (needed for rate limiting).
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
-
-limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")
-
-# Speaking out loud comes out of this machine's speaker, whoever asks. Run as
-# `python app.py` only this machine can ask, so it's on if there's a speaker;
-# served to others (gunicorn), it's off unless SPEAK_ALOUD=1 (a robot, say).
-# VOICE picks the voice it speaks in, from brain/networks/voices.py, and
-# LANGUAGE_MODEL the model that words things, from brain/networks/qwen.py.
-SPEAKS = __name__ == "__main__" or os.environ.get("SPEAK_ALOUD") == "1"
 
 # Everything the app makes of a picture; this file is only its web server.
+# It speaks out loud through this machine's speaker, if it has one. VOICE
+# picks the voice it speaks in, from brain/networks/voices.py, and
+# LANGUAGE_MODEL the model that words things, from brain/networks/qwen.py.
 brain = Brain(
-    mouth=mouth.find() if SPEAKS else None,
+    mouth=mouth.find(),
     voice=os.environ.get("VOICE"),
     language_model=os.environ.get("LANGUAGE_MODEL"),
 )
-# Planned ideas are signed, so /story/write only writes what /story/plan
-# planned, not any text a client sends. With more than one server process,
-# set SECRET_KEY so an idea planned by one can be written by another.
-signer = URLSafeTimedSerializer(os.environ.get("SECRET_KEY") or os.urandom(32))
 
 
 @app.get("/")
@@ -89,8 +72,18 @@ def _read_description(description):
     return None
 
 
+def _read_idea(idea):
+    """An idea from /story/plan, sent back: exactly its genre and characters, each as text."""
+    if (
+        not isinstance(idea, dict)
+        or set(idea) != {"genre", "characters"}
+        or not all(isinstance(part, str) for part in idea.values())
+    ):
+        return jsonify(error="A story idea needs a genre and characters. Brainstorm again."), 400
+    return _read_genre(idea["genre"])
+
+
 @app.post("/analyze")
-@limiter.limit("10 per minute; 100 per day")
 def analyze():
     """
     What the app makes of a picture, streamed as JSON lines so the page can
@@ -120,13 +113,12 @@ def analyze():
 
 
 @app.post("/story/plan")
-@limiter.limit("10 per minute; 100 per day")
 def story_plan():
     """
     Brainstorm and pick up to MAX_IDEAS story ideas, plus as many spares; the
     page then writes each. Takes the image and its description from
     /analyze: ideas start from the description and are checked against the
-    image with CLIP. Each idea comes with a token to write it with.
+    image with CLIP.
     """
     image, error = _read_image()
     mood, description = request.form.get("mood"), request.form.get("description")
@@ -143,42 +135,35 @@ def story_plan():
     if plan is None:
         return jsonify(error="Couldn't come up with ideas that fit this picture. Try again."), 503
 
-    def signed(idea):
-        token = signer.dumps({"description": description, "mood": mood, "idea": idea})
-        return {"idea": idea, "token": token}
-
     return jsonify(
         options=plan["options"],
         rejected=plan["rejected"],
-        ideas=[signed(idea) for idea in plan["ideas"]],
-        spares=[signed(idea) for idea in plan["spares"]],
+        ideas=[{"idea": idea} for idea in plan["ideas"]],
+        spares=[{"idea": idea} for idea in plan["spares"]],
     )
 
 
 @app.post("/story/write")
-@limiter.limit("30 per minute; 300 per day")
 def story_write():
     """
-    Write the story seed for one idea from /story/plan, given its token.
-    422 means this idea didn't work out, and the page tries a spare instead.
+    Write the story seed for one idea from /story/plan, sent back with the
+    description and mood it was planned from. 422 means this idea didn't
+    work out, and the page tries a spare instead.
     """
-    token = (request.get_json(silent=True) or {}).get("token")
-    try:
-        if not isinstance(token, str):
-            raise BadSignature("no token")
-        planned = signer.loads(token, max_age=IDEA_SECONDS)
-    except BadSignature:  # includes expired tokens
-        return jsonify(error="That story idea isn't valid or has expired. Brainstorm again."), 400
+    sent = request.get_json(silent=True)
+    sent = sent if isinstance(sent, dict) else {}
+    description, mood, idea = sent.get("description"), sent.get("mood"), sent.get("idea")
+    error = _read_mood(mood) or _read_description(description) or _read_idea(idea)
+    if error:
+        return error
 
-    seed = brain.write_story(planned["description"], planned["mood"], planned["idea"])
+    seed = brain.write_story(description.strip(), mood, idea)
     if seed is None:
         return jsonify(error="Couldn't write this story."), 422
     return jsonify(story=seed)
 
 
 @app.post("/speak")
-# Up to four things are said about each picture: 10 pictures a minute need 40, plus the story ideas.
-@limiter.limit("60 per minute; 400 per day")
 def speak():
     """
     The user would like to hear this out loud: a hint, which the brain takes
@@ -199,16 +184,10 @@ def speaking():
 
 
 @app.post("/hush")
-@limiter.limit("40 per minute; 400 per day")
 def hush():
     """Stop speaking out loud, mid-word, and drop what was still to be said."""
     brain.hush()
     return "", 204
-
-
-@app.errorhandler(429)
-def too_many(_):
-    return jsonify(error="Too many requests. Please wait a minute and try again."), 429
 
 
 @app.errorhandler(413)

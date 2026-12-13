@@ -648,7 +648,7 @@ class Ideas {
           if (!live()) return;
           tab.show(current.idea, current === planned ? "Writing…" : "That idea didn't work out. Trying another…");
           try {
-            const { story } = await post("/story/write", { token: current.token });
+            const { story } = await post("/story/write", { description: reply.description, mood, idea: current.idea });
             if (!live()) return;
             tab.ready(story);
             this.said = true;
@@ -659,7 +659,7 @@ class Ideas {
             if (!live()) return;
             problem = err.message;
             tab.fail(problem);
-            if (err.status !== 422) break;  // busy or rate-limited: a spare wouldn't help
+            if (err.status !== 422) break;  // busy: a spare wouldn't help
           }
         }
         if (problem) say([problem]);  // it stays in the idea's tab

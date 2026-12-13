@@ -114,7 +114,7 @@ class FakeServer:
         self.html = jinja2.Environment(loader=jinja2.FileSystemLoader(REPO / "web")).get_template("index.html").render(
             speaks=True, max_spoken=_app_constant("MAX_SPOKEN"), max_upload=_app_constant("MAX_UPLOAD"))
         self.replies = self.writes = 0
-        self.failing = {}  # token -> (status, error) for ideas that can't be written
+        self.failing = {}  # characters -> (status, error) for ideas that can't be written
         self.said = []     # what the page asked to say out loud
         page.route(f"{self.ORIGIN}/**", self.answer)
         page.goto(f"{self.ORIGIN}/")
@@ -127,12 +127,12 @@ class FakeServer:
             return self.analyze(route)
         if path == "/story/plan":
             count = int(self._field(route, "count"))
-            ideas = [{"idea": {"genre": "mystery", "premise": f"idea {n}"}, "token": f"t{n}"} for n in range(count)]
+            ideas = [{"idea": {"genre": "mystery", "characters": f"idea {n}"}} for n in range(count)]
             return route.fulfill(json={"options": {"genre": ["mystery"]}, "rejected": {}, "ideas": ideas, "spares": []})
         if path == "/story/write":
-            token = json.loads(route.request.post_data)["token"]
-            if token in self.failing:
-                status, error = self.failing[token]
+            characters = json.loads(route.request.post_data)["idea"]["characters"]
+            if characters in self.failing:
+                status, error = self.failing[characters]
                 return route.fulfill(status=status, json={"error": error})
             self.writes += 1
             story = {"title": f"Story {self.writes}", "characters": [{"name": "Ines", "about": "a baker"}],
@@ -431,7 +431,7 @@ def test_e19_brainstorm_again_after_adding_a_picture_replaces_the_ideas(fake, tm
 def test_an_idea_that_fails_to_write_keeps_its_tab_with_the_error_and_says_it(fake, tmp_path):
     # As on master: a failed idea's error stays in its place, and Voice says it.
     page, busy = fake.page, "Busy writing another story. Please try again in a moment."
-    fake.failing = {"t1": (503, busy)}  # idea 2
+    fake.failing = {"idea 1": (503, busy)}  # idea 2
     page.get_by_role("button", name="Voice").click()
     choose(page, "Choose Files", [made_picture(tmp_path)])
     describe_chosen(page, 1, 1)

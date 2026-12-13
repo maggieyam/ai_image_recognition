@@ -114,7 +114,7 @@ class FakeServer:
         self.html = jinja2.Environment(loader=jinja2.FileSystemLoader(REPO / "web")).get_template("index.html").render(
             speaks=True, max_spoken=_app_constant("MAX_SPOKEN"), max_upload=_app_constant("MAX_UPLOAD"))
         self.replies = self.writes = 0
-        self.failing = {}  # premise -> (status, error) for ideas that can't be written
+        self.failing = {}  # characters -> (status, error) for ideas that can't be written
         self.said = []     # what the page asked to say out loud
         page.route(f"{self.ORIGIN}/**", self.answer)
         page.goto(f"{self.ORIGIN}/")
@@ -127,12 +127,12 @@ class FakeServer:
             return self.analyze(route)
         if path == "/story/plan":
             count = int(self._field(route, "count"))
-            ideas = [{"idea": {"genre": "mystery", "premise": f"idea {n}"}} for n in range(count)]
+            ideas = [{"idea": {"genre": "mystery", "characters": f"idea {n}"}} for n in range(count)]
             return route.fulfill(json={"options": {"genre": ["mystery"]}, "rejected": {}, "ideas": ideas, "spares": []})
         if path == "/story/write":
-            premise = json.loads(route.request.post_data)["idea"]["premise"]
-            if premise in self.failing:
-                status, error = self.failing[premise]
+            characters = json.loads(route.request.post_data)["idea"]["characters"]
+            if characters in self.failing:
+                status, error = self.failing[characters]
                 return route.fulfill(status=status, json={"error": error})
             self.writes += 1
             story = {"title": f"Story {self.writes}", "characters": [{"name": "Ines", "about": "a baker"}],

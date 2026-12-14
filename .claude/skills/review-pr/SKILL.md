@@ -64,10 +64,10 @@ If an earlier Claude review is on this PR, check each of its **Must fix** findin
 ### Correctness: will it work?
 
 Look for code that would behave wrongly. For each finding, give the situation where it goes wrong. Check especially:
-- Edge cases, such as invalid or missing input, failures, slow or missing models and devices, cancelling, reloading the page, and several users.
+- Edge cases, such as invalid or missing input, failures, slow or missing models and devices, cancelling and reloading the page.
 - Threads, locks and shared resources: the GPU lock, Qwen taking turns and the speaker thread. These have caused real crashes here, as in #17 and #18.
 - Requests and their order in the page's script.
-- New endpoints' size limits, request limits and error responses.
+- New endpoints' size limits and error responses.
 - Leaks, such as files, streams or threads that are never closed, and errors that are caught and silently ignored.
 - **Tests:** whether each test can actually fail and checks the right thing. A test that passes whatever the code does doesn't test anything.
 

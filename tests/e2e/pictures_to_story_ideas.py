@@ -23,16 +23,21 @@ Needs `pip install playwright` (it uses the installed Google Chrome). E1 needs
 2 own or public-domain pictures in data/e2e/pictures-to-story-ideas/ (git-ignored: never
 put them in the repo) and skips without them. Copies and the text file are made
 in a temporary folder. E2E_URL changes the real app's address
-(http://127.0.0.1:8000).
+(http://127.0.0.1:8000). E1 removes the episodes the app saves for its pictures
+in memory/episodes/, so each run describes them with the models; an episode the
+user already had for one of them is put back after.
 """
 import ast
 import base64
+import hashlib
 import json
 import os
 import shutil
 from pathlib import Path
 
 import pytest
+
+from brain.memory.remember import EPISODES
 
 playwright = pytest.importorskip("playwright.sync_api")
 
@@ -86,6 +91,33 @@ def heard(page):
     page.route("**/speaking", lambda route: route.fulfill(json={"speaking": False}))
     page.route("**/hush", lambda route: route.fulfill(status=204))
     return said
+
+
+# ---- The real app's memory ----
+
+@pytest.fixture
+def forget():
+    """
+    forget(paths): the real app has no episode for these files while the test
+    runs, so it describes them with its models. After the test, the episodes it
+    saved for them are removed, and any the user had are put back. Other
+    episodes are never touched.
+    """
+    kept, files = {}, set()
+
+    def forget(paths):
+        for path in paths:
+            file = EPISODES / f"{hashlib.sha256(Path(path).read_bytes()).hexdigest()}.json"
+            if file not in files and file.exists():
+                kept[file] = file.read_bytes()
+                file.unlink()
+            files.add(file)
+
+    yield forget
+    for file in files:
+        file.unlink(missing_ok=True)
+    for file, episode in kept.items():
+        file.write_bytes(episode)
 
 
 # ---- The mocked server ----
@@ -314,10 +346,11 @@ def said(heard):
 # ---- Core test: real ----
 
 @real
-def test_e1_one_collection_start_to_end(page, heard, tmp_path):
+def test_e1_one_collection_start_to_end(forget, page, heard, tmp_path):
     again, added, fresh = copies(tmp_path, PICTURES[0], 3)
     notes = tmp_path / "notes.txt"
     notes.write_text("not a picture")
+    forget([*PICTURES[:2], notes])  # the copies are PICTURES[0]'s bytes, so its id
 
     # Start: only the intro, the paste area and Choose Files.
     assert page.locator("#start").is_visible()

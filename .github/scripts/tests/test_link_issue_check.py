@@ -13,8 +13,8 @@ def issue(number, type, *labels):
 
 
 @pytest.mark.parametrize("labels, kind", [
-    (["enhancement"], "enhancement"), (["bugfix", "documentation"], "bugfix"), (["automations"], "automations"),
-    ([], ""), (["bug"], ""), (["bugfix", "enhancement"], ""), (["bugfix", "automations"], ""),
+    (["enhancement"], "enhancement"), (["bugfix", "documentation"], "bugfix"), (["automations"], "automations"), (["refactor"], "refactor"),
+    ([], ""), (["bug"], ""), (["bugfix", "enhancement"], ""), (["bugfix", "automations"], ""), (["automations", "refactor"], ""),
 ])
 def test_kind_comes_from_exactly_one_kind_label(labels, kind):
     assert pr_kind(labels) == kind
@@ -26,6 +26,7 @@ CLOSED = [issue(25, None, "approved", "test"), issue(34, "Feature", "approved"),
 
 @pytest.mark.parametrize("kind, number, labels", [
     ("enhancement", 34, ["approved"]), ("bugfix", 27, ["bug"]), ("automations", 29, ["automations"]),
+    ("refactor", 29, ["automations"]),
 ])
 def test_keeps_only_issues_of_the_kinds_type(kind, number, labels):
     assert issues_of_kind(kind, CLOSED) == [{"number": number, "labels": labels}]
@@ -45,32 +46,32 @@ def test_one_or_more_linked_issues_pass(linked):
 
 
 def test_no_kind_fails():
-    assert check_one_label("", []) == ("it needs exactly one of the `bugfix`, `enhancement` and `automations` labels, "
+    assert check_one_label("", []) == ("it needs exactly one of the `bugfix`, `enhancement`, `automations` and `refactor` labels, "
                                       "so Claude knows how to review it.")
 
 
-@pytest.mark.parametrize("kind", ["enhancement", "bugfix", "automations"])
+@pytest.mark.parametrize("kind", ["enhancement", "bugfix", "automations", "refactor"])
 def test_one_issue_passes(kind):
     assert check_one_label(kind, []) is None
     assert check_one_issue(kind, [{"number": 34, "labels": []}]) is None
 
 
 @pytest.mark.parametrize("kind, name", [("enhancement", "Feature issue"), ("bugfix", "Bug issue"),
-                                        ("automations", "Task issue")])
+                                        ("automations", "Task issue"), ("refactor", "Task issue")])
 @pytest.mark.parametrize("count", [0, 2])
 def test_no_issue_or_several_fail_with_the_count(kind, name, count):
     issues = [{"number": n, "labels": ["approved"]} for n in range(count)]
     assert check_one_issue(kind, issues) == f"it has no design: it must link exactly one {name}, and it links {count}."
 
 
-@pytest.mark.parametrize("kind", ["enhancement", "bugfix", "automations"])
+@pytest.mark.parametrize("kind", ["enhancement", "bugfix", "automations", "refactor"])
 @pytest.mark.parametrize("labels", [["approved"], ["pending review", "approved"]])
 def test_approved_issue_passes(kind, labels):
     assert check_approved(kind, [{"number": 34, "labels": labels}]) is None
 
 
 @pytest.mark.parametrize("kind, name", [("enhancement", "Feature issue"), ("bugfix", "Bug issue"),
-                                        ("automations", "Task issue")])
+                                        ("automations", "Task issue"), ("refactor", "Task issue")])
 @pytest.mark.parametrize("labels", [[], ["pending review"]])
 def test_issue_without_approved_label_fails(kind, name, labels):
     assert check_approved(kind, [{"number": 34, "labels": labels}]) == f"its design, {name} #34, isn't `approved`."
@@ -82,6 +83,7 @@ def test_issue_without_approved_label_fails(kind, name, labels):
     ("enhancement", "design=34", '[{"number": 34, "labels": ["approved"]}]'),
     ("bugfix", "bug=27", '[{"number": 27, "labels": ["bug", "approved"]}]'),
     ("automations", "automation=29", '[{"number": 29, "labels": ["automations", "approved"]}]'),
+    ("refactor", "refactor=29", '[{"number": 29, "labels": ["automations", "approved"]}]'),
 ])
 def test_get_saves_the_kind_its_issue_and_earlier_warning(github, monkeypatch, label, argument, issues):
     closed = [issue(25, None, "approved", "test"), issue(34, "Feature", "approved"),
@@ -123,7 +125,7 @@ def test_missing_label_fails_its_step(github, monkeypatch):
     monkeypatch.setenv("ISSUES", "[]")
     with pytest.raises(SystemExit):
         link_issue_check.STEPS["one-label"]("owner/repo", "7")
-    assert github.saved("env") == ["REASON=it needs exactly one of the `bugfix`, `enhancement` and `automations` labels, so Claude knows how to review it."]
+    assert github.saved("env") == ["REASON=it needs exactly one of the `bugfix`, `enhancement`, `automations` and `refactor` labels, so Claude knows how to review it."]
 
 
 def test_passed_check_saves_nothing(github, monkeypatch):

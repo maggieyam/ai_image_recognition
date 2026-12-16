@@ -1,5 +1,6 @@
 import json
 import os
+import re
 
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
 
@@ -11,6 +12,10 @@ from senses import eye
 MAX_DESCRIPTION = 2000  # detailed descriptions run to about 700 characters
 MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anything longer
 MAX_UPLOAD = 16 * 1024 * 1024  # bytes per request; the page never sends a bigger file
+# A picture's id: the SHA-256 of its file, which the page works out when it's
+# added. Only its form is checked (the server gets a shrunk copy), which also
+# keeps it safe as a file name.
+PICTURE_ID = re.compile(r"[0-9a-f]{64}")
 
 app = Flask(__name__, template_folder="web")
 app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD
@@ -48,6 +53,12 @@ def _read_image():
         return eye.see(upload.stream), None
     except eye.Unreadable:
         return None, (jsonify(error="That file isn't a readable image."), 400)
+
+
+def _read_picture_id(picture_id):
+    if not isinstance(picture_id, str) or not PICTURE_ID.fullmatch(picture_id):
+        return jsonify(error="That picture came without its id. Add it again."), 400
+    return None
 
 
 def _read_mood(mood):
@@ -93,8 +104,12 @@ def analyze():
     says what the app is doing ({"status": "Letting it sink in…", "for":
     "i_feel"}); the moods and genres to pick from follow their sentences.
     The last line is {"done": true}, or {"error": ...} if something failed.
+    Takes the picture ("file") and its id ("id"), which the brain remembers
+    its episode under.
     """
     image, error = _read_image()
+    picture_id = request.form.get("id")
+    error = error or _read_picture_id(picture_id)
     if error:
         return error
 
@@ -102,7 +117,9 @@ def analyze():
         # Once streaming has started, errors can't change the status code.
         try:
             # Coming from the page, it's a picture; the brain can't tell that by looking.
-            for event in brain.perceive(image=image, looking_at="a picture the user showed you"):
+            # The brain remembers the picture under its id, before the reply is done.
+            stimulus = {"image": image, "looking_at": "a picture the user showed you", "picture_id": picture_id}
+            for event in brain.perceive(**stimulus):
                 yield json.dumps(event) + "\n"
             yield json.dumps({"done": True}) + "\n"
         except Exception:

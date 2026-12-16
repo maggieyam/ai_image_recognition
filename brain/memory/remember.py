@@ -18,8 +18,8 @@ from pathlib import Path
 from brain.faculty import Faculty
 from brain.perception.faces import feeling
 
-# Where the app keeps its episodes: in data/, which is never committed.
-EPISODES = Path(__file__).resolve().parents[2] / "data" / "memory" / "episodes"
+# Where the app keeps its episodes: in memory/ at the repo root, which is never committed.
+EPISODES = Path(__file__).resolve().parents[2] / "memory" / "episodes"
 
 
 class Remember(Faculty):

@@ -8,4 +8,5 @@ images/
 .DS_Store
 .env
 data/
+/memory/
 .claude/drafts/

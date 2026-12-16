@@ -123,7 +123,7 @@ class Mood(Faculty):
 
 To add a voice, write a class with a `sounds(text)` method in `brain/networks/` and list it in `brain/networks/voices.py`. `VOICE=<its name>` then switches to it.
 
-The layout borrows from [global workspace theory](https://en.wikipedia.org/wiki/Global_workspace_theory). It's an analogy to organise code by, not a model of a brain: faculties run in a fixed order, and each picture's episode is kept in `data/memory/`.
+The layout borrows from [global workspace theory](https://en.wikipedia.org/wiki/Global_workspace_theory). It's an analogy to organise code by, not a model of a brain: faculties run in a fixed order, and episodes are kept in `memory/`.
 
 ## Example
 <img width="614" height="896" alt="image" src="https://github.com/user-attachments/assets/e27ef025-d9ee-419f-90c3-6d47641ceed6" />

@@ -83,7 +83,7 @@ def test_issue_without_approved_label_fails(kind, name, labels):
     ("enhancement", "design=34", '[{"number": 34, "labels": ["approved"]}]'),
     ("bugfix", "bug=27", '[{"number": 27, "labels": ["bug", "approved"]}]'),
     ("automations", "automation=29", '[{"number": 29, "labels": ["automations", "approved"]}]'),
-    ("refactor", "automation=29", '[{"number": 29, "labels": ["automations", "approved"]}]'),
+    ("refactor", "refactor=29", '[{"number": 29, "labels": ["automations", "approved"]}]'),
 ])
 def test_get_saves_the_kind_its_issue_and_earlier_warning(github, monkeypatch, label, argument, issues):
     closed = [issue(25, None, "approved", "test"), issue(34, "Feature", "approved"),

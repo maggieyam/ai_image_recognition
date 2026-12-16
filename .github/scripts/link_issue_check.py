@@ -27,7 +27,7 @@ KINDS = {
     "enhancement": {"type": "Feature", "argument": "design"},
     "bugfix": {"type": "Bug", "argument": "bug"},
     "automations": {"type": "Task", "argument": "automation"},
-    "refactor": {"type": "Task", "argument": "automation"},
+    "refactor": {"type": "Task", "argument": "refactor"},
 }
 
 

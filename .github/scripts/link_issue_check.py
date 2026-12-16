@@ -2,9 +2,9 @@
 
     get              Get the PR's linked issues (its Development links), its kind, and the warning an earlier
                      run posted. The PR's label gives its kind, and the kind gives the type of issue it links:
-                     `enhancement` a Feature (its code design), `bugfix` a Bug, `automations` a Task.
+                     `enhancement` a Feature (its code design), `bugfix` a Bug, `automations` or `refactor` a Task.
     linked           Check the PR has at least one linked issue.
-    one-label        Check the PR has exactly one of the bugfix, enhancement and automations labels.
+    one-label        Check the PR has exactly one of the bugfix, enhancement, automations and refactor labels.
     one-issue        Check the PR links exactly one issue of its kind.
     approved         Check that issue has the approved label.
     remove-warning   Remove the earlier warning.
@@ -27,6 +27,7 @@ KINDS = {
     "enhancement": {"type": "Feature", "argument": "design"},
     "bugfix": {"type": "Bug", "argument": "bug"},
     "automations": {"type": "Task", "argument": "automation"},
+    "refactor": {"type": "Task", "argument": "automation"},
 }
 
 
@@ -40,7 +41,7 @@ def check_linked(linked):
 
 def check_one_label(kind, issues):
     if not kind:
-        return ("it needs exactly one of the `bugfix`, `enhancement` and `automations` labels, "
+        return ("it needs exactly one of the `bugfix`, `enhancement`, `automations` and `refactor` labels, "
                 "so Claude knows how to review it.")
     return None
 

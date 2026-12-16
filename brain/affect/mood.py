@@ -4,7 +4,7 @@ against each mood, not a description of it.
 """
 import torch
 
-from brain.faculty import Faculty
+from brain.ability import Ability
 
 # Zero-shot mood labels. Each mood is scored as the average of CLIP text
 # embeddings over (synonym x template), which is steadier than one prompt.
@@ -30,7 +30,7 @@ MOOD_TEMPLATES = [
 ]
 
 
-class Mood(Faculty):
+class Mood(Ability):
     """The moods that come through most, strongest first: [(mood, probability), ...]."""
 
     needs = ("image",)

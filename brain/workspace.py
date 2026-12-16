@@ -1,6 +1,6 @@
 """
 The workspace: what the brain has in mind about one stimulus (a picture, for
-now). Faculties never call each other. Each reads what it needs from here and
+now). Abilities never call each other. Each reads what it needs from here and
 posts what it found, so one can be added or replaced without touching the
 others. The idea is the "global workspace" of Baars and Dehaene: many
 specialists, and one shared place where their results meet.

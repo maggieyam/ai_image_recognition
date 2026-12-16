@@ -18,7 +18,7 @@ get one: 1 of 62 OASIS object photos (a concrete wall).
 """
 import logging
 
-from brain.faculty import Faculty
+from brain.ability import Ability
 from brain.language.sentences import lower_first
 
 # Faces shorter than this share of the photo's height are background people
@@ -34,7 +34,7 @@ FEELING_WORDS = {
 }
 
 
-class ReadFaces(Faculty):
+class ReadFaces(Ability):
     """
     The main characters in the photo, left to right, [] if no face is found:
     [{"character": "a woman in a white dress", "box": [x1, y1, x2, y2],

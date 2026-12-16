@@ -95,8 +95,8 @@ senses/          eye.py                    takes in the picture; no model, no un
 effectors/       mouth.py                  says things through the speaker; no model, no language
 brain/
   workspace.py                             what the brain has in mind about one picture
-  faculty.py                               what every faculty looks like, and running them in turn
-  brain.py                                 loads the networks, lists the faculties
+  ability.py                               what every ability looks like, and running them in turn
+  brain.py                                 loads the networks, lists the abilities
   networks/                                the models, each loaded once; gpu.py picks the GPU they run
                                            on, voices.py lists the voices
   perception/    sight.py  faces.py        what's in the picture, who, and how they look
@@ -108,12 +108,12 @@ app.py                                     the web server: requests, and checks 
 web/                                       the page
 ```
 
-Each **faculty** is one specialist (`Sight`, `ReadFaces`, `Mood`, `Speak`). It declares what it `needs` and what it `gives`, and faculties never call each other: they read from and post to a shared **workspace**. A faculty is skipped when something it needs isn't there.
+Each **ability** is one specialist (`Sight`, `ReadFaces`, `Mood`, `Speak`). It declares what it `needs` and what it `gives`, and abilities never call each other: they read from and post to a shared **workspace**. An ability is skipped when something it needs isn't there.
 
-To add an ability, write a faculty and add it to `build_faculties` in `brain/brain.py`:
+To add an ability, write a class that extends `Ability` and add it to `build_abilities` in `brain/brain.py`:
 
 ```python
-class Mood(Faculty):
+class Mood(Ability):
     needs = ("image",)
     gives = ("moods",)
 
@@ -123,7 +123,7 @@ class Mood(Faculty):
 
 To add a voice, write a class with a `sounds(text)` method in `brain/networks/` and list it in `brain/networks/voices.py`. `VOICE=<its name>` then switches to it.
 
-The layout borrows from [global workspace theory](https://en.wikipedia.org/wiki/Global_workspace_theory). It's an analogy to organise code by, not a model of a brain: faculties run in a fixed order, and episodes are kept in `memory/`.
+The layout borrows from [global workspace theory](https://en.wikipedia.org/wiki/Global_workspace_theory). It's an analogy to organise code by, not a model of a brain: abilities run in a fixed order, and episodes are kept in `memory/`.
 
 ## Example
 <img width="614" height="896" alt="image" src="https://github.com/user-attachments/assets/e27ef025-d9ee-419f-90c3-6d47641ceed6" />

@@ -5,6 +5,7 @@ from brain.memory.remember import Remember
 from brain.workspace import Workspace
 
 PICTURE_ID = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+SAID = [{"saw": "I saw a woman in the rain."}, {"i_feel": "It makes me feel lonely."}, {"genres": ["noir", "romance", "fable"]}]
 
 
 def described(description):
@@ -14,15 +15,17 @@ def described(description):
         description=description,
         characters=[{"character": "a woman in a red coat", "box": [0, 0, 9, 9], "emotion": "Sadness"}],
         moods=[("lonely", 0.5), ("sad", 0.3), ("gloomy", 0.1)],
+        said=SAID,
     )
 
 
-def test_an_episode_keeps_what_was_worked_out_about_the_picture(tmp_path):
+def test_an_episode_keeps_what_was_worked_out_about_the_picture_and_what_was_said(tmp_path):
     Remember(tmp_path).run(described("A woman waits in the rain."))
     assert json.loads((tmp_path / f"{PICTURE_ID}.json").read_text()) == {
         "description": "A woman waits in the rain.",
         "characters": [{"caption": "a woman in a red coat", "feeling": "sad"}],
         "moods": [{"mood": "lonely", "score": 0.5}, {"mood": "sad", "score": 0.3}, {"mood": "gloomy", "score": 0.1}],
+        "reply": SAID,
     }
 
 

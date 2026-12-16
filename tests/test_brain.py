@@ -1,9 +1,11 @@
 import json
+import logging
 
 import pytest
 import torch
 from PIL import Image
 
+from brain.ability import Ability
 from brain.affect.mood import MOODS
 from brain.brain import Brain, build_abilities
 from brain.networks.qwen import SharedQwen
@@ -64,6 +66,7 @@ def brain_with(faces, episodes, qwen=None):
     """
     brain = Brain.__new__(Brain)
     brain.clip, brain.qwen = FakeClip(), qwen or SharedQwen(FakeQwen())
+    brain.episodes = episodes
     brain.abilities = build_abilities(FakeFlorence(), brain.clip, FakeYuNet(faces), FakeEmotions(), episodes)
     brain.mouth = brain.voicebox = None
     return brain
@@ -108,8 +111,86 @@ def test_each_picture_described_leaves_its_episode_under_its_id_by_the_time_the_
         "description": "The image shows a man with a beard. He is smiling.",
         "characters": [{"caption": "a man with a beard", "feeling": "happy"}],
         "moods": next(e["moods"] for e in events if "moods" in e),  # the top moods, as the page got them
+        "reply": episode["reply"],  # checked below
     }
     assert episode["moods"][0]["mood"] == "playful" and len(episode["moods"]) == 3
+
+
+def test_an_episode_keeps_the_reply_as_it_was_sent_in_order_without_status_lines(tmp_path):
+    brain = brain_with(faces=[[100, 100, 300, 400]], episodes=tmp_path)
+    events = list(brain.perceive(image=Image.new("RGB", (500, 500)), looking_at="a picture", picture_id=PICTURE_ID))
+    episode = json.loads((tmp_path / f"{PICTURE_ID}.json").read_text())
+    sent = [e for e in events if "status" not in e and not {"caption", "characters"} & e.keys()]
+    assert kinds(episode["reply"]) == ["saw", "feelings", "i_feel", "moods", "story_intention", "genres"]
+    assert episode["reply"] == sent  # the genres too, though they're picked at random
+
+
+class Refuses(Ability):
+    """An ability the brain mustn't run: the picture already has a reply."""
+
+    def run(self, workspace):
+        raise AssertionError("an ability ran")
+
+
+class Unusable:
+    """Qwen, which the brain mustn't use either."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"used {name}")
+
+
+def brain_that_cant_describe(episodes):
+    """A Brain whose abilities and Qwen all refuse to run."""
+    brain = Brain.__new__(Brain)
+    brain.clip, brain.qwen = Unusable(), Unusable()
+    brain.episodes = episodes
+    brain.abilities = [Refuses()]
+    brain.mouth = brain.voicebox = None
+    return brain
+
+
+SAVED_EPISODE = {
+    "description": "The image shows a man with a beard. He is smiling.",
+    "characters": [{"caption": "a man with a beard", "feeling": "happy"}],
+    "moods": [{"mood": "playful", "score": 0.5}],
+    "reply": [
+        {"saw": "I saw a man."}, {"feelings": "He looks happy."}, {"i_feel": "I feel playful."},
+        {"moods": [{"mood": "playful", "score": 0.5}]},
+        {"story_intention": "Shall I write a story?"}, {"genres": ["comedy", "adventure", "mystery"]},
+    ],
+}
+
+
+def test_a_picture_with_an_episode_gets_the_same_reply_without_running_any_ability(tmp_path):
+    (tmp_path / f"{PICTURE_ID}.json").write_text(json.dumps(SAVED_EPISODE))
+    events = list(brain_that_cant_describe(tmp_path).perceive(
+        image=Image.new("RGB", (500, 500)), looking_at="a picture", picture_id=PICTURE_ID))
+    assert events == [{"description": SAVED_EPISODE["description"]}, *SAVED_EPISODE["reply"]]
+
+
+EPISODE_WITHOUT_A_REPLY = json.dumps({
+    "description": "An old description.", "characters": [], "moods": [{"mood": "calm", "score": 0.4}],
+})
+
+
+@pytest.mark.parametrize("saved", [None, EPISODE_WITHOUT_A_REPLY, '{"description": "half a fi'])
+def test_a_picture_without_an_episode_with_a_reply_is_described_as_before(tmp_path, saved):
+    if saved is not None:
+        (tmp_path / f"{PICTURE_ID}.json").write_text(saved)
+    brain = brain_with(faces=[[100, 100, 300, 400]], episodes=tmp_path)
+    events = list(brain.perceive(image=Image.new("RGB", (500, 500)), looking_at="a picture", picture_id=PICTURE_ID))
+    assert kinds(events)[:3] == ["caption", "status for feelings", "characters"]
+    assert "story_intention" in kinds(events)
+    episode = json.loads((tmp_path / f"{PICTURE_ID}.json").read_text())
+    assert episode["description"] == "The image shows a man with a beard. He is smiling." and "reply" in episode
+
+
+def test_an_episode_that_cant_be_read_is_logged(tmp_path, caplog):
+    (tmp_path / f"{PICTURE_ID}.json").write_text('{"description": "half a fi')
+    with caplog.at_level(logging.ERROR):
+        list(brain_with(faces=[], episodes=tmp_path).perceive(
+            image=Image.new("RGB", (500, 500)), looking_at="a picture", picture_id=PICTURE_ID))
+    assert "episode" in caplog.text
 
 
 class CrashingQwen:

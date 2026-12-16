@@ -14,7 +14,7 @@ from brain.affect.mood import MOODS, Mood
 from brain.ability import check_wiring, run
 from brain.imagination.story import GENRES, MAX_IDEAS, StoryWriter
 from brain.language.speech import Speak
-from brain.memory.remember import EPISODES, Remember
+from brain.memory.remember import EPISODES, Remember, recall
 from brain.networks import voices
 from brain.networks.clip import Clip
 from brain.networks.face_emotion import FaceEmotion
@@ -72,7 +72,8 @@ class Brain:
         self.clip = clip
         self.qwen = SharedQwen(qwen)
         self.writer = StoryWriter(qwen)
-        self.abilities = build_abilities(florence, clip, YuNet(), FaceEmotion(), EPISODES)
+        self.episodes = EPISODES
+        self.abilities = build_abilities(florence, clip, YuNet(), FaceEmotion(), self.episodes)
         # A brain with no mouth has no use for a voice, so none is loaded.
         # (The voice box makes sound; the workspace's "voice" is a turn at Qwen.)
         self.mouth = mouth
@@ -85,7 +86,16 @@ class Brain:
         looking_at="a picture the user showed you", picture_id=<its SHA-256>),
         as the events its abilities yield (ability.py), each as soon as it's
         ready. Without a picture_id, nothing is remembered.
+
+        A picture whose episode has a reply isn't perceived again: its
+        description (story ideas start from it) and its reply are sent at once,
+        and no ability runs.
         """
+        episode = recall(self.episodes, stimulus["picture_id"]) if "picture_id" in stimulus else None
+        if episode and "reply" in episode:
+            yield {"description": episode["description"]}
+            yield from episode["reply"]
+            return
         workspace = Workspace(voice=self.qwen.in_passing(SPEECH_WAIT), **stimulus)
         yield from run(self.abilities, workspace)
 

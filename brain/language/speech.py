@@ -121,10 +121,12 @@ class Speak(Ability):
     """
     Everything the brain says about what it saw, in one Qwen call. "voice" is
     this stimulus's turn at Qwen: anything with Qwen's stream() (a qwen.Turns,
-    when Qwen is shared).
+    when Qwen is shared). Gives what it said: every event it sent, in order,
+    except status lines.
     """
 
     needs = ("voice", "looking_at", "description", "caption", "characters", "moods")
+    gives = ("said",)
 
     def run(self, workspace):
         moods = workspace["moods"]
@@ -150,22 +152,25 @@ class Speak(Ability):
             {"role": "user", "content": _facts(workspace["looking_at"], workspace["description"], characters, mood)},
         ]
         reply = workspace["voice"].stream(messages, temperature=0, max_tokens=MAX_TOKENS, schema=SCHEMA)
-        order, said = list(SECTIONS), set()
+        order, done, said = list(SECTIONS), set(), []
         # Qwen's parts, each as soon as it's complete, then plain ones for any it left out.
         for part, text in itertools.chain(_parts(reply), plain.items()):
-            if part in said:
+            if part in done:
                 continue
-            said.add(part)
+            done.add(part)
             text = text.strip() or plain[part]
             if part == "they_look" and not characters:
                 text = ""  # nothing is said when no face was found
             if text:
-                yield {SECTIONS[part]: text}
+                said.append({SECTIONS[part]: text})
+                yield said[-1]
             if part in choices:
-                yield choices[part]
+                said.append(choices[part])
+                yield said[-1]
             following = order[order.index(part) + 1 :][:1]
-            if following and following[0] in STATUS and following[0] not in said:
+            if following and following[0] in STATUS and following[0] not in done:
                 yield {"status": STATUS[following[0]], "for": SECTIONS[following[0]]}
+        workspace.post(said=said)
 
 
 def _parts(pieces):

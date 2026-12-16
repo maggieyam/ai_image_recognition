@@ -5,7 +5,7 @@ Find out what's in a picture. Upload images or paste a screenshot, and get a sho
 ## How to use
 
 1. Paste or drop pictures onto the page, or click **Choose Files**. Up to 5 at a time: remove any you don't want, **+ Add more**, or go **Back**.
-2. Click **Describe images**. Each picture gets its own reply, in order, a part at a time: what it saw, how the people in the picture look (if there are any), how the picture makes it feel, with its top three moods, and an offer to write you a story. On a laptop the first part takes about 15 seconds.
+2. Click **Describe images**. Each picture gets its own reply, in order, a part at a time: what it saw, how the people in the picture look (if there are any), how the picture makes it feel, with its top three moods, and an offer to write you a story. On a laptop the first part takes about 15 seconds. A picture it has described before gets the same reply at once, not a part at a time.
 3. Optionally pick a mood and a genre on the newest reply and click **Brainstorm story ideas** for 1–3 short story pitches, from the newest picture. They show in tabs beside the replies, each saying whether it's Waiting…, Writing…, Ready or Failed (with the reason). Expect about half a minute, plus 15–30 seconds per idea.
 4. **+ Add pictures**, at the bottom, adds more to your collection: choose **Add to collection** to put their replies below the others, or **Start a new collection** to clear the old pictures, replies and ideas. Story ideas stay until you brainstorm again. Reloading the page clears everything.
 

@@ -3,11 +3,14 @@ Remember: each picture's episode, what the brain worked out about it, kept
 under the picture's id in a JSON file of its own:
 
     {"description": "...", "characters": [{"caption": "...", "feeling": "..."}],
-     "moods": [{"mood": "...", "score": 0.42}]}
+     "moods": [{"mood": "...", "score": 0.42}],
+     "reply": [{"saw": "I saw ..."}, {"feelings": "..."}, ..., {"genres": [...]}]}
 
-Describing the same picture again replaces its episode. Remember runs last, so
-a picture whose reply fails partway leaves none. Episodes stay on disk until
-deleted by hand.
+"reply" is what the brain said about the picture (Speak's "said"), so it can
+be sent again: a picture whose episode has one is recalled instead of being
+described again. Describing a picture with no such episode replaces it.
+Remember runs last, so a picture whose reply fails partway leaves none.
+Episodes stay on disk until deleted by hand.
 """
 import json
 import logging
@@ -22,10 +25,25 @@ from brain.perception.faces import feeling
 EPISODES = Path(__file__).resolve().parents[2] / "memory" / "episodes"
 
 
+def recall(folder, picture_id):
+    """
+    The episode kept in `folder` under `picture_id`, or None if there's none.
+    One that can't be read is logged, and is None too: the picture is then
+    described again, and its episode replaced.
+    """
+    try:
+        return json.loads((Path(folder) / f"{picture_id}.json").read_text())
+    except FileNotFoundError:
+        return None
+    except Exception:
+        logging.exception("reading the episode failed")
+        return None
+
+
 class Remember(Ability):
     """Saves the picture's episode; gives nothing to the workspace or the page."""
 
-    needs = ("picture_id", "description", "characters", "moods")
+    needs = ("picture_id", "description", "characters", "moods", "said")
 
     def __init__(self, folder):
         """folder: where episodes are kept, one file per picture id."""
@@ -38,6 +56,7 @@ class Remember(Ability):
                 {"caption": c["character"], "feeling": feeling(c["emotion"])} for c in workspace["characters"]
             ],
             "moods": [{"mood": m, "score": p} for m, p in workspace["moods"]],
+            "reply": workspace["said"],
         }
         # The user can't see or fix memory, so a failed save leaves the reply as it is.
         try:

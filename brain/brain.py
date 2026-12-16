@@ -14,6 +14,7 @@ from brain.affect.mood import MOODS, Mood
 from brain.faculty import check_wiring, run
 from brain.imagination.story import GENRES, MAX_IDEAS, StoryWriter
 from brain.language.speech import Speak
+from brain.memory.remember import EPISODES, Remember
 from brain.networks import voices
 from brain.networks.clip import Clip
 from brain.networks.face_emotion import FaceEmotion
@@ -27,10 +28,10 @@ from brain.workspace import Workspace
 # What the web server needs besides the Brain: Busy, and what it checks requests against.
 __all__ = ["Brain", "Busy", "GENRES", "MAX_IDEAS", "MOODS"]
 
-# What a stimulus is made of: what the eyes took in, and what they were
-# looking at ("a picture the user showed you"), which only whoever passes it
-# in can know.
-STIMULUS = ("image", "looking_at")
+# What a stimulus is made of: what the eyes took in, what they were looking at
+# ("a picture the user showed you"), which only whoever passes it in can know,
+# and the picture's id, which its episode is remembered under.
+STIMULUS = ("image", "looking_at", "picture_id")
 STORY_WAIT = 30  # seconds a story waits for Qwen before Busy
 # Seconds what the brain says about a stimulus waits for Qwen (busy writing a
 # story) before it's said in plain sentences instead; perceiving never fails
@@ -38,13 +39,17 @@ STORY_WAIT = 30  # seconds a story waits for Qwen before Busy
 SPEECH_WAIT = 5
 
 
-def build_faculties(florence, clip, yunet, face_emotion):
-    """What the brain makes of a stimulus, in order: it perceives and feels, then speaks."""
+def build_faculties(florence, clip, yunet, face_emotion, episodes):
+    """
+    What the brain makes of a stimulus, in order: it perceives and feels, then
+    speaks, then remembers it in the `episodes` folder.
+    """
     faculties = [
         Sight(florence),
         Mood(clip),
         ReadFaces(yunet, florence, face_emotion),
         Speak(),
+        Remember(episodes),
     ]
     # "voice" is this stimulus's turn at Qwen, which the brain adds itself.
     check_wiring(faculties, STIMULUS + ("voice",))
@@ -67,7 +72,7 @@ class Brain:
         self.clip = clip
         self.qwen = SharedQwen(qwen)
         self.writer = StoryWriter(qwen)
-        self.faculties = build_faculties(florence, clip, YuNet(), FaceEmotion())
+        self.faculties = build_faculties(florence, clip, YuNet(), FaceEmotion(), EPISODES)
         # A brain with no mouth has no use for a voice, so none is loaded.
         # (The voice box makes sound; the workspace's "voice" is a turn at Qwen.)
         self.mouth = mouth
@@ -77,8 +82,9 @@ class Brain:
     def perceive(self, **stimulus):
         """
         What the brain makes of what the senses took in (image=<PIL image>,
-        looking_at="a picture the user showed you"), as the events its
-        faculties yield (faculty.py), each as soon as it's ready.
+        looking_at="a picture the user showed you", picture_id=<its SHA-256>),
+        as the events its faculties yield (faculty.py), each as soon as it's
+        ready. Without a picture_id, nothing is remembered.
         """
         workspace = Workspace(voice=self.qwen.in_passing(SPEECH_WAIT), **stimulus)
         yield from run(self.faculties, workspace)

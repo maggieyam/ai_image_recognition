@@ -72,8 +72,13 @@ def picture():
     return file
 
 
-def analyze(web, file, name="cat.png"):
-    response = web.app.test_client().post("/analyze", data={"file": (file, name)})
+# A picture's id, as the page gives it: the SHA-256 of its file.
+PICTURE_ID = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+
+def analyze(web, file, name="cat.png", picture_id=PICTURE_ID):
+    data = {"file": (file, name)} if picture_id is None else {"file": (file, name), "id": picture_id}
+    response = web.app.test_client().post("/analyze", data=data)
     lines = [json.loads(line) for line in response.get_data(as_text=True).splitlines() if line]
     return response, lines
 
@@ -89,11 +94,27 @@ def test_the_brain_gets_the_picture_and_the_page_gets_what_it_makes_of_it_then_d
     (stimulus,) = web.brain.perceived
     assert stimulus["image"].size == (40, 30) and stimulus["image"].mode == "RGB"
     assert stimulus["looking_at"]  # the page says what it is; the brain can't tell by looking
+    assert stimulus["picture_id"] == PICTURE_ID  # what the brain remembers it under
 
 
 def test_a_file_that_isnt_a_picture_never_reaches_the_brain(web):
     response, lines = analyze(web, io.BytesIO(b"not a picture"), name="notes.txt")
     assert response.status_code == 400 and lines == [{"error": "That file isn't a readable image."}]
+    assert web.brain.perceived == []
+
+
+@pytest.mark.parametrize("picture_id", [
+    None,  # missing
+    "",
+    "9f86d081884c7d659a2feaa0c55ad015",  # too short
+    PICTURE_ID.upper(),
+    PICTURE_ID[:-1] + "g",
+    "../" + PICTURE_ID[3:],  # a path, not a file name
+    PICTURE_ID + "\n",
+])
+def test_a_picture_without_a_well_formed_id_never_reaches_the_brain(web, picture_id):
+    response, lines = analyze(web, picture(), picture_id=picture_id)
+    assert response.status_code == 400 and len(lines) == 1 and lines[0]["error"]
     assert web.brain.perceived == []
 
 

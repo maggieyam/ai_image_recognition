@@ -403,6 +403,14 @@ async function shrink(file) {
   return blob ? new File([blob], "image.jpg", { type: "image/jpeg" }) : file;
 }
 
+// A picture's id, which the server remembers it under: the SHA-256 of its
+// file, as 64 hex characters. Worked out when the picture is added, so it's of
+// the file added, not of the shrunk copy sent.
+async function pictureId(file) {
+  const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 // Text made safe to put in HTML, in an element or a quoted attribute.
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c]); }
@@ -439,7 +447,7 @@ const SECTIONS = ["saw", "feelings", "i_feel", "story_intention"];
 
 class Reply {
   constructor(picture, number) {
-    this.picture = picture;  // { file, url } as picked
+    this.picture = picture;  // { file, url, id } as picked
     this.file = null;        // what was sent, shrunk; brainstorming sends it again
     this.description = "";
     this.ok = false;         // described to the end
@@ -469,6 +477,7 @@ class Reply {
       if (this.file.size > MAX_UPLOAD) throw new Error(TOO_BIG);  // never sent
       const data = new FormData();
       data.append("file", this.file);
+      data.append("id", await this.picture.id);
       await postStream("/analyze", data, (event) => {
         if (event.error) throw new Error(event.error);
         if (event.done) { finished = true; return; }
@@ -768,13 +777,14 @@ function showScreen(name) {
   for (const id of ["start", "pick", "chat"]) $(id).hidden = id !== name;
 }
 
-let picked = [];  // { file, url } for each picture chosen, before describing them
+let picked = [];  // { file, url, id } for each picture chosen, before describing them; id is a promise
 
 function addPictures(files) {
   files = [...files];
   if (collection.busy || !files.length) return;  // not while others are being described
   const room = MAX_PICKED - picked.length;
-  picked.push(...files.slice(0, Math.max(room, 0)).map((file) => ({ file, url: URL.createObjectURL(file) })));
+  picked.push(...files.slice(0, Math.max(room, 0)).map((file) =>
+    ({ file, url: URL.createObjectURL(file), id: pictureId(file) })));
   $("too-many").hidden = files.length <= room;
   showPicker();
 }

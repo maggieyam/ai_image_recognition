@@ -50,28 +50,28 @@ def test_no_kind_fails():
                                       "so Claude knows how to review it.")
 
 
-@pytest.mark.parametrize("kind", ["enhancement", "bugfix", "automations"])
+@pytest.mark.parametrize("kind", ["enhancement", "bugfix", "automations", "refactor"])
 def test_one_issue_passes(kind):
     assert check_one_label(kind, []) is None
     assert check_one_issue(kind, [{"number": 34, "labels": []}]) is None
 
 
 @pytest.mark.parametrize("kind, name", [("enhancement", "Feature issue"), ("bugfix", "Bug issue"),
-                                        ("automations", "Task issue")])
+                                        ("automations", "Task issue"), ("refactor", "Task issue")])
 @pytest.mark.parametrize("count", [0, 2])
 def test_no_issue_or_several_fail_with_the_count(kind, name, count):
     issues = [{"number": n, "labels": ["approved"]} for n in range(count)]
     assert check_one_issue(kind, issues) == f"it has no design: it must link exactly one {name}, and it links {count}."
 
 
-@pytest.mark.parametrize("kind", ["enhancement", "bugfix", "automations"])
+@pytest.mark.parametrize("kind", ["enhancement", "bugfix", "automations", "refactor"])
 @pytest.mark.parametrize("labels", [["approved"], ["pending review", "approved"]])
 def test_approved_issue_passes(kind, labels):
     assert check_approved(kind, [{"number": 34, "labels": labels}]) is None
 
 
 @pytest.mark.parametrize("kind, name", [("enhancement", "Feature issue"), ("bugfix", "Bug issue"),
-                                        ("automations", "Task issue")])
+                                        ("automations", "Task issue"), ("refactor", "Task issue")])
 @pytest.mark.parametrize("labels", [[], ["pending review"]])
 def test_issue_without_approved_label_fails(kind, name, labels):
     assert check_approved(kind, [{"number": 34, "labels": labels}]) == f"its design, {name} #34, isn't `approved`."

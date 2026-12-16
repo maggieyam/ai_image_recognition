@@ -149,13 +149,23 @@ def brain_that_cant_describe(episodes):
     return brain
 
 
+SAVED_EPISODE = {
+    "description": "The image shows a man with a beard. He is smiling.",
+    "characters": [{"caption": "a man with a beard", "feeling": "happy"}],
+    "moods": [{"mood": "playful", "score": 0.5}],
+    "reply": [
+        {"saw": "I saw a man."}, {"feelings": "He looks happy."}, {"i_feel": "I feel playful."},
+        {"moods": [{"mood": "playful", "score": 0.5}]},
+        {"story_intention": "Shall I write a story?"}, {"genres": ["comedy", "adventure", "mystery"]},
+    ],
+}
+
+
 def test_a_picture_with_an_episode_gets_the_same_reply_without_running_any_ability(tmp_path):
-    first = list(brain_with(faces=[[100, 100, 300, 400]], episodes=tmp_path).perceive(
+    (tmp_path / f"{PICTURE_ID}.json").write_text(json.dumps(SAVED_EPISODE))
+    events = list(brain_that_cant_describe(tmp_path).perceive(
         image=Image.new("RGB", (500, 500)), looking_at="a picture", picture_id=PICTURE_ID))
-    again = list(brain_that_cant_describe(tmp_path).perceive(
-        image=Image.new("RGB", (500, 500)), looking_at="a picture", picture_id=PICTURE_ID))
-    reply = [e for e in first if "status" not in e and not {"caption", "characters"} & e.keys()]
-    assert again == [{"description": "The image shows a man with a beard. He is smiling."}, *reply]
+    assert events == [{"description": SAVED_EPISODE["description"]}, *SAVED_EPISODE["reply"]]
 
 
 EPISODE_WITHOUT_A_REPLY = json.dumps({

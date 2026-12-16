@@ -5,7 +5,7 @@ import torch
 from PIL import Image
 
 from brain.affect.mood import MOODS
-from brain.brain import Brain, build_faculties
+from brain.brain import Brain, build_abilities
 from brain.networks.qwen import SharedQwen
 
 
@@ -64,7 +64,7 @@ def brain_with(faces, episodes, qwen=None):
     """
     brain = Brain.__new__(Brain)
     brain.clip, brain.qwen = FakeClip(), qwen or SharedQwen(FakeQwen())
-    brain.faculties = build_faculties(FakeFlorence(), brain.clip, FakeYuNet(faces), FakeEmotions(), episodes)
+    brain.abilities = build_abilities(FakeFlorence(), brain.clip, FakeYuNet(faces), FakeEmotions(), episodes)
     brain.mouth = brain.voicebox = None
     return brain
 

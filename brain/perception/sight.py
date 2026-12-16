@@ -4,7 +4,7 @@ is the first sentence of its description.
 """
 import re
 
-from brain.faculty import Faculty
+from brain.ability import Ability
 from brain.language.sentences import split_sentences, upper_first
 
 QUOTED = re.compile(r'\s*"[^"]*"')
@@ -16,7 +16,7 @@ LEAD_IN = re.compile(
 )
 
 
-class Sight(Faculty):
+class Sight(Ability):
     """
     The picture as a caption, one sentence for the page, and a description, a
     paragraph on who and what is in it, what they wear and the setting, which

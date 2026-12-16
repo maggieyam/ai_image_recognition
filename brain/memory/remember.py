@@ -15,14 +15,14 @@ import os
 import tempfile
 from pathlib import Path
 
-from brain.faculty import Faculty
+from brain.ability import Ability
 from brain.perception.faces import feeling
 
 # Where the app keeps its episodes: in memory/ at the repo root, which is never committed.
 EPISODES = Path(__file__).resolve().parents[2] / "memory" / "episodes"
 
 
-class Remember(Faculty):
+class Remember(Ability):
     """Saves the picture's episode; gives nothing to the workspace or the page."""
 
     needs = ("picture_id", "description", "characters", "moods")

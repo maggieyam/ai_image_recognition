@@ -1,5 +1,5 @@
 """
-The pretrained networks the faculties work with, one class per model. Each is
+The pretrained networks the abilities work with, one class per model. Each is
 loaded once and shared: Florence-2 both describes the picture and says who a
 face belongs to, CLIP both scores moods and checks story ideas against the
 picture. Methods are named for the job (describe, find_faces), so a model can

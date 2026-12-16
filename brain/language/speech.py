@@ -4,7 +4,7 @@ the characters in it look (if any were found: their feelings are read from
 their faces, so it's how they look, not how they feel), how it makes the
 brain feel, and an offer to write a story. Code decides what there is to
 say; Qwen (networks/qwen.py) only puts it into words, from the facts alone.
-Qwen never gets a picture: only what the eyes saw, as the faculties before it
+Qwen never gets a picture: only what the eyes saw, as the abilities before it
 left it on the workspace. What the eyes were looking at comes with the stimulus
 ("looking_at"): the web page says it's a picture the user showed; an eye on
 the world would say something else, and the prompt doesn't decide it.
@@ -31,7 +31,7 @@ import json
 import random
 import re
 
-from brain.faculty import Faculty
+from brain.ability import Ability
 from brain.imagination.story import GENRES
 from brain.language.sentences import lower_first, upper_first
 from brain.perception.faces import feeling
@@ -117,7 +117,7 @@ def _examples(looking_at):
     return messages
 
 
-class Speak(Faculty):
+class Speak(Ability):
     """
     Everything the brain says about what it saw, in one Qwen call. "voice" is
     this stimulus's turn at Qwen: anything with Qwen's stream() (a qwen.Turns,

@@ -29,4 +29,4 @@ Applies to chat replies, issues, comments, PRs and docs.
 - Show a process, workflow or architecture as a diagram or flowchart (Mermaid on GitHub), not as plain text.
 - Post a comment only when it adds something the issue or PR body doesn't already say.
 - When a test fails, say first whether it's a **code bug** or a **test bug** (or a flaky test), then the evidence.
-- **README:** what the app does, how to install, run and use it, and the rules for how the code is organised. A change edits it only where it would become false, or where users need a new step. How a feature works goes in its issue and the code, not the README.
+- **README:** what the app does, and how to install, run and use it. A change edits it only where it would become false, or where users need a new step. How a feature works goes in its issue and the code, not the README. The rules for how the code is organised are in `ARCHITECTURE.md`.

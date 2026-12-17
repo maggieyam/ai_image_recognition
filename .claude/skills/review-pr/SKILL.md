@@ -77,7 +77,7 @@ Look for code that would behave wrongly. For each finding, give the situation wh
 
 ### Code quality: is it easy to read and change?
 
-- It follows the README's structure and rules, such as abilities never calling each other and one class per model, and the style of the code around it.
+- It follows the rules in `ARCHITECTURE.md`, such as abilities never calling each other and one class per model, and the style of the code around it.
 - Names say what things are and do. Functions do one thing. Comments explain why, not what.
 - There's no duplicated logic, dead code or leftover debugging.
 - There's nothing more complicated than it needs to be, such as a layer, setting or class nothing needs.

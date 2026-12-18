@@ -1,7 +1,7 @@
 ---
 name: review-pr
-description: Review a pull request as a senior engineer, by reading the code without running anything. Checks that the PR does everything its approved code design asks, or does what its approved bug, automation or refactor issue says, and checks its correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs only in GitHub Actions, where the workflow gives it the PR number and its approved code design, bug issue, automation issue or refactor issue.
-argument-hint: "<PR number> design=<N> | bug=<N> | automation=<N> | refactor=<N>"
+description: Review a pull request as a senior engineer, by reading the code without running anything. Checks that the PR does everything its approved code design asks, or does what its approved bug, automation, refactor or test issue says, and checks its correctness and code quality. Posts one GitHub review with inline comments and a summary. It requests changes when something must be fixed, and otherwise just comments; it never approves. Runs only in GitHub Actions, where the workflow gives it the PR number and its approved code design, bug issue, automation issue, refactor issue or test issue.
+argument-hint: "<PR number> design=<N> | bug=<N> | automation=<N> | refactor=<N> | test=<N>"
 ---
 
 # Review a pull request
@@ -12,7 +12,7 @@ The command's arguments: $ARGUMENTS
 
 **This runs only in GitHub Actions.** If the environment variable `GITHUB_ACTIONS` isn't `true`, reply `This review runs only in GitHub Actions.` and **stop**.
 
-The arguments must be the PR number and one of `design=<N>` (its code design issue), `bug=<N>` (its bug issue), `automation=<N>` (its automation issue) or `refactor=<N>` (its refactor issue). If either is missing, reply `Can't review: it needs a PR number and its issue, such as /review-pr 42 design=34, /review-pr 43 bug=27, /review-pr 44 automation=29 or /review-pr 47 refactor=46.` and **stop**.
+The arguments must be the PR number and one of `design=<N>` (its code design issue), `bug=<N>` (its bug issue), `automation=<N>` (its automation issue), `refactor=<N>` (its refactor issue) or `test=<N>` (its test issue). If either is missing, reply `Can't review: it needs a PR number and its issue, such as /review-pr 42 design=34, /review-pr 43 bug=27, /review-pr 44 automation=29, /review-pr 47 refactor=46 or /review-pr 55 test=54.` and **stop**.
 
 ## Ground rules
 
@@ -36,7 +36,7 @@ The workflow has already checked that the PR links issue #N and that it's approv
 
 **A code design (`design=N`):** read issue #N and the issues it links to, such as its parent feature issue and the UX design (`gh issue view <N> --json title,body,comments`). Together, they tell you what the PR should do. If it has a **Decisions needed** section, use the option chosen in the latest comment that answers it from the repo's owner or a collaborator. Those comments have an `authorAssociation` of `OWNER`, `MEMBER` or `COLLABORATOR`.
 
-**A bug issue (`bug=N`), automation issue (`automation=N`) or refactor issue (`refactor=N`):** read it the same way. A bug issue gives the steps, expected and actual result, cause and acceptance criteria. An automation issue gives what it builds or fixes and the expected behaviour. A refactor issue gives what it changes and the expected behaviour. None has designs.
+**A bug issue (`bug=N`), automation issue (`automation=N`), refactor issue (`refactor=N`) or test issue (`test=N`):** read it the same way. A bug issue gives the steps, expected and actual result, cause and acceptance criteria. An automation issue gives what it builds or fixes and the expected behaviour. A refactor issue gives what it changes and the expected behaviour. A test issue gives the end-to-end tests, model evaluation or unit tests to add, and their acceptance criteria. None has design sub-issues.
 
 ## 3. Read earlier reviews
 
@@ -64,6 +64,10 @@ If an earlier Claude review is on this PR, check each of its **Must fix** findin
 **A refactor:**
 - **The change:** it makes the change the issue says, and what the app does stays the same.
 - **Scope:** flag anything the issue doesn't ask for.
+
+**Tests:**
+- **The tests:** it adds every test the issue lists, each checking what the issue says. A missing test is a **Must fix**.
+- **Scope:** flag anything the issue doesn't ask for, including changes to the app's code.
 
 ### Correctness: will it work?
 
@@ -108,7 +112,7 @@ Put anything else in the summary.
 ```markdown
 **Claude review of <short commit>: <Changes requested | Comments only>**
 
-Reviewed against <code design | bug issue | automation issue | refactor issue> #<N>.
+Reviewed against <code design | bug issue | automation issue | refactor issue | test issue> #<N>.
 
 **Must fix**
 - <finding, with file:line>

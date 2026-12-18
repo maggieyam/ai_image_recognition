@@ -1,10 +1,11 @@
 """The steps of the link-issue-check job in .github/workflows/claude-review.yml, one command each.
 
     get              Get the PR's linked issues (its Development links), its kind, and the warning an earlier
-                     run posted. The PR's label gives its kind, and the kind gives the type of issue it links:
-                     `enhancement` a Feature (its code design), `bugfix` a Bug, `automations` or `refactor` a Task.
+                     run posted. The PR's label gives its kind, and the kind gives the issue it links:
+                     `enhancement` a Feature (its code design), `bugfix` a Bug, and `automations`, `refactor` or
+                     `test` a Task with that same label.
     linked           Check the PR has at least one linked issue.
-    one-label        Check the PR has exactly one of the bugfix, enhancement, automations and refactor labels.
+    one-label        Check the PR has exactly one of the bugfix, enhancement, automations, refactor and test labels.
     one-issue        Check the PR links exactly one issue of its kind.
     approved         Check that issue has the approved label.
     remove-warning   Remove the earlier warning.
@@ -22,13 +23,20 @@ import check_steps
 
 MARKER = "<!-- claude-review-link-issue-check -->"
 
-# For each PR label: the type of issue it links, and the review argument.
+# For each PR label: the type of issue it links, the label that issue must also have, and the review argument.
 KINDS = {
-    "enhancement": {"type": "Feature", "argument": "design"},
-    "bugfix": {"type": "Bug", "argument": "bug"},
-    "automations": {"type": "Task", "argument": "automation"},
-    "refactor": {"type": "Task", "argument": "refactor"},
+    "enhancement": {"type": "Feature", "label": None, "argument": "design"},
+    "bugfix": {"type": "Bug", "label": None, "argument": "bug"},
+    "automations": {"type": "Task", "label": "automations", "argument": "automation"},
+    "refactor": {"type": "Task", "label": "refactor", "argument": "refactor"},
+    "test": {"type": "Task", "label": "test", "argument": "test"},
 }
+
+
+def issue_name(kind):
+    """The issue a PR of this kind links, as in "Task issue labelled `test`"."""
+    name = f"{KINDS[kind]['type']} issue"
+    return f"{name} labelled `{KINDS[kind]['label']}`" if KINDS[kind]["label"] else name
 
 
 # The checks. Each returns why the PR fails it, or None if it passes.
@@ -41,14 +49,14 @@ def check_linked(linked):
 
 def check_one_label(kind, issues):
     if not kind:
-        return ("it needs exactly one of the `bugfix`, `enhancement`, `automations` and `refactor` labels, "
+        return ("it needs exactly one of the `bugfix`, `enhancement`, `automations`, `refactor` and `test` labels, "
                 "so Claude knows how to review it.")
     return None
 
 
 def check_one_issue(kind, issues):
     if len(issues) != 1:
-        return f"it has no design: it must link exactly one {KINDS[kind]['type']} issue, and it links {len(issues)}."
+        return f"it has no design: it must link exactly one {issue_name(kind)}, and it links {len(issues)}."
     return None
 
 
@@ -66,10 +74,12 @@ def pr_kind(pr_labels):
 
 
 def issues_of_kind(kind, linked_issues):
-    """The linked issues of this kind's type, each as {"number", "labels"}."""
-    return [{"number": issue["number"], "labels": [label["name"] for label in issue["labels"]["nodes"]]}
-            for issue in linked_issues
-            if kind and (issue["issueType"] or {}).get("name") == KINDS[kind]["type"]]
+    """The linked issues of this kind's type, and with its label if it has one, each as {"number", "labels"}."""
+    if not kind:
+        return []
+    issues = [{"number": issue["number"], "labels": [label["name"] for label in issue["labels"]["nodes"]]}
+              for issue in linked_issues if (issue["issueType"] or {}).get("name") == KINDS[kind]["type"]]
+    return [issue for issue in issues if not KINDS[kind]["label"] or KINDS[kind]["label"] in issue["labels"]]
 
 
 # GitHub.

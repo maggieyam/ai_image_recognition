@@ -66,6 +66,10 @@ SIMILARITIES = np.round(np.arange(0.0, 1.0, 0.05), 2)  # the table's rows
 # 250 px with the face about 110 px across in the middle, so this leaves the
 # face filling the frame with its chin and forehead still in it.
 CLOSE_UP_SHARE = 0.6
+# Way C's face finder misses a face that fills the whole frame: on 100 LFW
+# close-ups it found 5 bare, and all 100 with a black border a quarter of the
+# close-up's width on each side. So Way C gets close-ups with that border.
+CLOSE_UP_BORDER = 0.25
 FACE_SIZE = 112  # AuraFace's input, in pixels
 # Where AuraFace (an ArcFace model) expects the 5 points in its 112 px input,
 # as insightface lines faces up: the eye on the image's left, the eye on its
@@ -161,17 +165,20 @@ def _lfw_image(name, number):
 def read_cplfw_pairs(path):
     """
     CPLFW's pairs_CPLFW.txt: one image per line ("Name_1.jpg 1"), two lines
-    to a pair, labelled 0 for two people; folds of PAIRS_PER_FOLD in order.
+    to a pair, labelled 0 for two people. It lists every same-person pair
+    first, then every pair of two people; the nth 300 pairs of each kind make fold n.
     """
     lines = [line.split() for line in path.read_text().splitlines() if line.strip()]
     if len(lines) % 2:
         raise ValueError(f"{path.name} has an odd number of lines, so they don't make pairs")
-    pairs = []
+    pairs, seen = [], Counter()
     for i in range(0, len(lines), 2):
         (a, label_a), (b, label_b) = lines[i], lines[i + 1]
         if (label_a == "0") != (label_b == "0"):
             raise ValueError(f"lines {i + 1} and {i + 2} of {path.name} disagree on whether it's the same person")
-        pairs.append(Pair(a, b, label_a != "0", (i // 2) // PAIRS_PER_FOLD))
+        same = label_a != "0"
+        pairs.append(Pair(a, b, same, seen[same] // (PAIRS_PER_FOLD // 2)))
+        seen[same] += 1
     return pairs
 
 
@@ -379,6 +386,18 @@ def close_up(image):
     return image.crop((left, top, left + w, top + h))
 
 
+class WithBorder:
+    """A way that gets each image with a black border CLOSE_UP_BORDER of its width on each side."""
+
+    def __init__(self, way):
+        self.way = way
+
+    def vector_of(self, image):
+        from PIL import ImageOps
+
+        return self.way.vector_of(ImageOps.expand(image, border=round(image.width * CLOSE_UP_BORDER), fill=(0, 0, 0)))
+
+
 def _bgr(image):
     return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
 
@@ -558,40 +577,74 @@ def score(pairs, images, vectors, seconds):
     }
 
 
-def _percent(rate):
-    return "0" if rate == 0 else f"{100 * rate:.3g}%"
+def _percent_right(error_rate):
+    """The share judged right, as a percentage with enough digits to show the error's first two digits."""
+    if error_rate <= 0:
+        return "100%"
+    if error_rate >= 1:
+        return "0%"
+    digits = max(1, 1 - int(np.floor(np.log10(100 * error_rate))))
+    return f"{100 * (1 - error_rate):.{digits}f}%"
 
 
 def results_table(dataset, runs, scores, pairs):
-    """The markdown results for one dataset: a summary of each way, then the rates at each similarity."""
+    """
+    The markdown results for one dataset: a summary of each way, then each way
+    at each cut-off. Every number is higher-is-better, and each column is described.
+    """
     same = sum(p.same for p in pairs)
+    different = len(pairs) - same
     lines = [
         f"## {dataset.name}: {dataset.views}",
         "",
-        "| Way | Images | Accuracy | No face found | Time per face |",
+        "### Each way of finding faces",
+        "",
+        "Higher is better in every column.",
+        "",
+        "| Way | Images it gets | Accuracy ↑ | Faces found ↑ | Faces per second ↑ |",
         "|---|---|---|---|---|",
     ]
     for run in runs:
         s = scores[run.column]
+        per_second = f"{1000 / s['ms_per_face']:.0f}" if s["ms_per_face"] > 0 else "–"
         lines.append(
             f"| {run.column}: {run.description} | {'close-ups' if run.close_ups else 'as they are'} | "
-            f"{100 * s['accuracy']:.2f}% | {s['no_face']:,} of {s['images']:,} | {s['ms_per_face']:.1f} ms |"
+            f"{100 * s['accuracy']:.2f}% | {s['images'] - s['no_face']:,} of {s['images']:,} | {per_second} |"
         )
-    kinds = ("false match", "false match, all pairs", "false non-match")
-    header = ["Similarity"] + [f"{r.column}: {kind}" for r in runs for kind in kinds]
-    lines += ["", "| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines += [
+        "",
+        f"- **Accuracy:** of the {len(pairs):,} pairs in the pairs list ({same:,} of the same person, {different:,} "
+        "of two people), the share judged right. Each of the 10 folds uses the cut-off that does best on the other "
+        "9. 50% is no better than a coin toss.",
+        "- **Faces found:** the images in which this way found a face. An image with no face found matches no one, "
+        "so its same-person pairs are missed.",
+        "- **Faces per second:** how many found faces this way turns into vectors each second on this computer, "
+        "leaving out the first face, which includes setting up.",
+        "",
+        "### At each cut-off",
+        "",
+        "Two faces count as the same person when their similarity is at or above the cut-off. Higher is better in "
+        "every column, but raising the cut-off keeps more strangers apart and recognises the same person less "
+        "often, so no row is best at both. Choose the row whose balance suits the app: it is the match threshold.",
+        "",
+    ]
+    kinds = ("Strangers kept apart ↑", "Strangers kept apart, all pairs ↑", "Same person recognised ↑")
+    header = ["Cut-off"] + [f"{r.column}: {kind}" for r in runs for kind in kinds]
+    lines += ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for k, threshold in enumerate(SIMILARITIES):
         cells = [f"{threshold:.2f}"]
         for run in runs:
             s = scores[run.column]
-            cells += [_percent(s["fmr"][k]), _percent(s["fmr_all"][k]), _percent(s["fnmr"][k])]
+            cells += [_percent_right(s["fmr"][k]), _percent_right(s["fmr_all"][k]), _percent_right(s["fnmr"][k])]
         lines.append("| " + " | ".join(cells) + " |")
     lines += [
         "",
-        f"A pair counts as the same person at or above the similarity. False match: of {len(pairs) - same:,} pairs "
-        f"of two people in the pairs list; all pairs: of {scores[runs[0].column]['all_pairs']:,} pairs of two people "
-        f"among the paired images; false non-match: of {same:,} same-person pairs. An image with no face found "
-        "matches no one.",
+        f"- **Strangers kept apart:** of the {different:,} pairs of two people in the pairs list, the share not "
+        "called the same person. Each one short of 100% is a stranger who would be named as someone else.",
+        f"- **Strangers kept apart, all pairs:** the same, over all {scores[runs[0].column]['all_pairs']:,} pairs of "
+        f"two people among the paired images, which shows rates finer than the pairs list's 1 in {different:,}.",
+        f"- **Same person recognised:** of the {same:,} same-person pairs, the share called the same person. Each "
+        "one short of 100% is a known person who would be missed.",
     ]
     return "\n".join(lines)
 
@@ -687,7 +740,7 @@ def main(data_dir=DATA_DIR):
         WayRun("A", "YuNet box and 5 points, lined up", yunet_way, False),
         WayRun("C", "AuraFace's own pipeline", pipeline, False),
         WayRun("B", "Florence-2 box, cropped, not lined up", CroppedFlorence(auraface), True),
-        WayRun("C on close-ups", "AuraFace's own pipeline", pipeline, True),
+        WayRun("C on close-ups", "AuraFace's own pipeline, close-up with a border", WithBorder(pipeline), True),
     ]
     tables = []
     for dataset in sets:

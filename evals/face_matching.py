@@ -45,7 +45,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from brain.networks import MODELS_DIR, gpu
 from brain.networks.yunet import YUNET_FILE, YuNet
@@ -374,7 +374,7 @@ def similarity_matrix(points, onto):
 
 def line_up(bgr, points):
     """The face with these 5 points, lined up as AuraFace expects: FACE_SIZE px square, BGR."""
-    matrix = similarity_matrix(np.asarray(points, float), ARCFACE_POINTS * FACE_SIZE / 112)
+    matrix = similarity_matrix(np.asarray(points, float), ARCFACE_POINTS)
     return cv2.warpAffine(bgr, matrix, (FACE_SIZE, FACE_SIZE), borderValue=0.0)
 
 
@@ -393,8 +393,6 @@ class WithBorder:
         self.way = way
 
     def vector_of(self, image):
-        from PIL import ImageOps
-
         return self.way.vector_of(ImageOps.expand(image, border=round(image.width * CLOSE_UP_BORDER), fill=(0, 0, 0)))
 
 

@@ -13,7 +13,7 @@ MAX_DESCRIPTION = 2000  # detailed descriptions run to about 700 characters
 MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anything longer
 MAX_UPLOAD = 16 * 1024 * 1024  # bytes per request; the page never sends a bigger file
 MAX_PICKED = 5  # photos of a known person taught at a time, as the page lets you pick
-MAX_NAME = 100  # characters in a known person's name
+MAX_NAME_LENGTH = 100  # characters in a known person's name
 # A picture's id: the SHA-256 of its file, which the page works out when it's
 # added. Only its form is checked (the server gets a shrunk copy), which also
 # keeps it safe as a file name.
@@ -195,8 +195,8 @@ def known_people():
     uploads = [upload for upload in request.files.getlist("file") if upload.filename]
     if not name:
         return jsonify(error="Type their name first."), 400
-    if len(name) > MAX_NAME:
-        return jsonify(error=f"A name can be up to {MAX_NAME} characters."), 400
+    if len(name) > MAX_NAME_LENGTH:
+        return jsonify(error=f"A name can be up to {MAX_NAME_LENGTH} characters."), 400
     if not uploads:
         return jsonify(error="Add a photo of their face first."), 400
     if len(uploads) > MAX_PICKED:

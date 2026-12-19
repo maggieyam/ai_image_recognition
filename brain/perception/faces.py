@@ -23,7 +23,6 @@ import logging
 
 from brain.ability import Ability
 from brain.language.sentences import lower_first
-from brain.networks.auraface import with_border
 
 # Faces shorter than this share of the photo's height are background people
 # (a crowd behind the main character). Provisional: to be set from real photos.
@@ -133,6 +132,10 @@ def face_vectors(image, yunet, scrfd, auraface):
     when it misses a close-up filling the frame, SCRFD looks on the image with
     a border, which it needs to find a face that fills the frame (issue #54).
     """
+    # Imported here, not at the top: auraface.py needs OpenCV and ONNX Runtime,
+    # and the page's tests import this module (through remember.py) without them.
+    from brain.networks.auraface import with_border
+
     faces = _clean_faces(yunet.find_faces_with_points(image), image.size)
     characters = main_characters(faces, image.height)
     if not characters and len(faces) <= 1:

@@ -13,8 +13,9 @@ vector, each way on the images it gets in the app:
   brain/perception/faces.py).
 - C: AuraFace's own pipeline (insightface), the reference; on both.
 
-Ways A and B use the app's YuNet face score and box clean-up. The app itself
-doesn't change: its YuNet code keeps only the box, so Way A reads the points here.
+Ways A and B use the app's YuNet face score and box clean-up, and Way A its
+YuNet points. Every way's vectors come from the app's AuraFace code, and Way A
+lines faces up with it, so the setup checks test the app's code.
 
 Run it on the Mac, from the repo's folder:
 
@@ -29,10 +30,11 @@ It needs, in data/ (git-ignored: never commit them):
 - CPLFW: its pairs list, data/cplfw/pairs_CPLFW.txt, and its images in
   data/cplfw/images/.
 
-AuraFace's two model files download to models/auraface/ on first use. The
-setup checks run first; if one fails, the run stops, says which, and saves
-nothing. Then it prints a results table for each dataset and saves them, with
-the model files' hashes, the pairs files and the git commit, in data/evals/.
+AuraFace's two model files download to models/auraface/ on first use, as the
+app downloads them. The setup checks run first; if one fails, the run stops,
+says which, and saves nothing. Then it prints a results table for each dataset
+and saves them, with the model files' hashes, the pairs files and the git
+commit, in data/evals/.
 """
 import hashlib
 import platform
@@ -45,18 +47,19 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 
-from brain.networks import MODELS_DIR, gpu
+from brain.networks import gpu
+from brain.networks.auraface import (
+    ARCFACE_POINTS, AURAFACE_DIR, FACE_SIZE, RECOGNITION_FILE, RECOGNITION_SHA256, AuraFace, auraface_file, with_border,
+)
+from brain.networks.scrfd import DETECTION_FILE, DETECTION_SHA256, Scrfd
 from brain.networks.yunet import YUNET_FILE, YuNet
 from brain.perception.faces import _clean_boxes
 
 REPO = Path(__file__).resolve().parents[1]
 DATA_DIR = REPO / "data"
 
-AURAFACE_ID = "fal/AuraFace-v1"
-AURAFACE_DIR = MODELS_DIR / "auraface"
-RECOGNITION_FILE, DETECTION_FILE = "glintr100.onnx", "scrfd_10g_bnkps.onnx"
 DETECTION_SIZE = (640, 640)  # as AuraFace's model card runs its pipeline
 
 FOLDS = 10
@@ -66,24 +69,16 @@ SIMILARITIES = np.round(np.arange(0.0, 1.0, 0.05), 2)  # the table's rows
 # 250 px with the face about 110 px across in the middle, so this leaves the
 # face filling the frame with its chin and forehead still in it.
 CLOSE_UP_SHARE = 0.6
-# Way C's face finder misses a face that fills the whole frame: on 100 LFW
-# close-ups it found 5 bare, and all 100 with a black border a quarter of the
-# close-up's width on each side. So Way C gets close-ups with that border.
-CLOSE_UP_BORDER = 0.25
-FACE_SIZE = 112  # AuraFace's input, in pixels
-# Where AuraFace (an ArcFace model) expects the 5 points in its 112 px input,
-# as insightface lines faces up: the eye on the image's left, the eye on its
-# right, the nose tip, then the mouth corners on the image's left and right.
-ARCFACE_POINTS = np.array(
-    [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366], [41.5493, 92.3655], [70.7299, 92.2041]]
-)
+# Way C's face finder misses a face that fills the whole frame, so Way C gets
+# close-ups with a border (with_border in brain/networks/auraface.py).
 POINT_NAMES = ("left eye", "right eye", "nose tip", "left mouth corner", "right mouth corner")  # on the image
 
 # Setup checks, and their tolerances.
 VECTOR_CHECK = "Our line-up and vector code"
 POINTS_CHECK = "How Way A reads YuNet's points"
+SCRFD_CHECK = "Our SCRFD reader"
 PAIRS_CHECK = "Pairs and scoring"
-CHECK_IMAGES = 100  # the first LFW images the two model checks run on
+CHECK_IMAGES = 100  # the first LFW images the three model checks run on
 # Our vector and the pipeline's, made from the same 5 points, run the same
 # model on the same runtime: only rounding in the line-up separates them, which
 # keeps their similarity above 0.9999. A colour swap, other pixel scaling or a
@@ -95,6 +90,11 @@ SAME_VECTOR = 0.999
 # wrong order at least 0.7: in AuraFace's own point layout (ARCFACE_POINTS), the
 # nearest two points, the nose tip and a mouth corner, are 0.72 eye distances apart.
 POINT_TOLERANCE = 0.25
+# The most, in pixels, that a face's box or points as our SCRFD reader finds
+# them may be from insightface's. Both run the same model on the same runtime
+# and read it the same way, so only rounding separates them; reading the wrong
+# grid place or stride moves a face by 8 pixels or more.
+SAME_FIND = 0.5
 ROWS_AT_ONCE = 512  # images whose similarity to every other is worked out at once
 
 Pair = namedtuple("Pair", "first second same fold")  # images named relative to the dataset's images folder
@@ -343,6 +343,32 @@ def check_yunet_points(yunet, pipeline):
         )
 
 
+def check_scrfd(ours, theirs):
+    """
+    Our SCRFD reader finds the same faces as insightface's, likeliest first,
+    each box and point within SAME_FIND pixels. Each of `ours` and `theirs` is
+    an image's (boxes, points).
+    """
+    off, faces = 0.0, 0
+    for (our_boxes, our_points), (their_boxes, their_points) in zip(ours, theirs):
+        if len(our_boxes) != len(their_boxes):
+            raise SetupCheckFailed(
+                SCRFD_CHECK, f"on an LFW image, it found {len(our_boxes)} faces and insightface's {len(their_boxes)}"
+            )
+        if len(our_boxes):
+            faces += len(our_boxes)
+            off = max(off, np.abs(np.asarray(our_boxes) - their_boxes).max(),
+                      np.abs(np.asarray(our_points) - their_points).max())
+    if not faces:
+        raise SetupCheckFailed(SCRFD_CHECK, "insightface's SCRFD found no face to compare with")
+    if off > SAME_FIND:
+        raise SetupCheckFailed(
+            SCRFD_CHECK,
+            f"on {faces} LFW faces, a box or point is {off:.2f} px from insightface's; "
+            f"rounding alone keeps it within {SAME_FIND} px",
+        )
+
+
 # Finding faces and making vectors
 
 
@@ -355,29 +381,6 @@ def nearest_centre(boxes, size):
     return int(np.argmin(np.linalg.norm(middles - centre, axis=1)))
 
 
-def similarity_matrix(points, onto):
-    """
-    The 2x3 matrix of the rotation, single scale and shift that best moves
-    points onto `onto`, by least squares (Umeyama's method, as insightface's
-    line-up uses through scikit-image).
-    """
-    mean_from, mean_to = points.mean(axis=0), onto.mean(axis=0)
-    centred_from, centred_to = points - mean_from, onto - mean_to
-    covariance = centred_to.T @ centred_from / len(points)
-    u, s, vt = np.linalg.svd(covariance)
-    sign = np.array([1.0, np.sign(np.linalg.det(covariance)) or 1.0])
-    rotation = u @ np.diag(sign) @ vt
-    scale = (s * sign).sum() / centred_from.var(axis=0).sum()
-    shift = mean_to - scale * rotation @ mean_from
-    return np.hstack([scale * rotation, shift[:, None]])
-
-
-def line_up(bgr, points):
-    """The face with these 5 points, lined up as AuraFace expects: FACE_SIZE px square, BGR."""
-    matrix = similarity_matrix(np.asarray(points, float), ARCFACE_POINTS)
-    return cv2.warpAffine(bgr, matrix, (FACE_SIZE, FACE_SIZE), borderValue=0.0)
-
-
 def close_up(image):
     """The middle of a PIL image, cropped so its face fills the frame."""
     width, height = image.size
@@ -387,57 +390,33 @@ def close_up(image):
 
 
 class WithBorder:
-    """A way that gets each image with a black border CLOSE_UP_BORDER of its width on each side."""
+    """A way that gets each image with the app's border for close-ups."""
 
     def __init__(self, way):
         self.way = way
 
     def vector_of(self, image):
-        return self.way.vector_of(ImageOps.expand(image, border=round(image.width * CLOSE_UP_BORDER), fill=(0, 0, 0)))
+        return self.way.vector_of(with_border(image))
 
 
 def _bgr(image):
     return cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
 
 
-class AuraFace:
-    """Our vector code: an AuraFace vector from a face already FACE_SIZE px square, as #53 would make it."""
-
-    def __init__(self, model_file):
-        import onnxruntime
-
-        self.session = onnxruntime.InferenceSession(str(model_file), providers=["CPUExecutionProvider"])
-        gpu.use_for_onnx(self.session)
-        self.input = self.session.get_inputs()[0].name
-
-    def vector(self, face):
-        """The face's vector, length 1. The model takes RGB, scaled to -1..1, channels first."""
-        rgb = face[:, :, ::-1].astype(np.float32)
-        out = self.session.run(None, {self.input: ((rgb - 127.5) / 127.5).transpose(2, 0, 1)[None]})[0][0]
-        return out / np.linalg.norm(out)
-
-
 class LinedUpYuNet:
     """Way A: YuNet's box and 5 points, as the app finds faces, then the face lined up by its points."""
 
     def __init__(self, auraface):
-        self.detector, self.auraface = YuNet().detector, auraface
+        self.yunet, self.auraface = YuNet(), auraface
 
-    def nearest_face(self, bgr):
-        """The face nearest the centre, as (box, 5 points); None if there's none."""
-        height, width = bgr.shape[:2]
-        self.detector.setInputSize((width, height))
-        _, found = self.detector.detect(bgr)
+    def nearest_face(self, image):
+        """The face in a PIL image nearest the centre, as (box, 5 points); None if there's none."""
         faces = []
-        for row in [] if found is None else found:
-            x, y, w, h = row[:4]
-            box = _clean_boxes([[x, y, x + w, y + h]], (width, height))
-            # OpenCV names the points right eye, left eye, nose tip, right and
-            # left mouth corners; the person's right is the image's left, the
-            # order ARCFACE_POINTS uses. The points check confirms it.
+        for face in self.yunet.find_faces_with_points(image):
+            box = _clean_boxes([face["box"]], image.size)
             if box:
-                faces.append((box[0], row[4:14].reshape(5, 2)))
-        i = nearest_centre([box for box, _ in faces], (width, height))
+                faces.append((box[0], np.array(face["points"])))
+        i = nearest_centre([box for box, _ in faces], image.size)
         return None if i is None else faces[i]
 
     def vector_of(self, image):
@@ -445,12 +424,11 @@ class LinedUpYuNet:
         The vector of the face nearest the centre of a PIL image, and the
         seconds from the found face to its vector; (None, None) if there's none.
         """
-        bgr = _bgr(image)
-        face = self.nearest_face(bgr)
+        face = self.nearest_face(image)
         if face is None:
             return None, None
         start = time.perf_counter()
-        vector = self.auraface.vector(line_up(bgr, face[1]))
+        vector = self.auraface.vector(image, face[1])
         return vector, time.perf_counter() - start
 
 
@@ -470,7 +448,9 @@ class CroppedFlorence:
             return None, None
         start = time.perf_counter()
         x1, y1, x2, y2 = boxes[i]
-        vector = self.auraface.vector(cv2.resize(_bgr(image)[y1:y2, x1:x2], (FACE_SIZE, FACE_SIZE)))
+        face = Image.fromarray(cv2.resize(np.asarray(image)[y1:y2, x1:x2], (FACE_SIZE, FACE_SIZE)))
+        # Its points given as where AuraFace expects them, so it isn't moved.
+        vector = self.auraface.vector(face, ARCFACE_POINTS)
         return vector, time.perf_counter() - start
 
 
@@ -514,31 +494,32 @@ class AuraFacePipeline:
 
 
 def _auraface_files():
-    """AuraFace's recognition and detection model files, downloaded on first use."""
-    files = [AURAFACE_DIR / RECOGNITION_FILE, AURAFACE_DIR / DETECTION_FILE]
-    if not all(f.exists() for f in files):
-        from huggingface_hub import snapshot_download
-
-        snapshot_download(AURAFACE_ID, local_dir=AURAFACE_DIR, allow_patterns=[f.name for f in files])
-    return files
+    """AuraFace's recognition and detection model files, downloaded and checked on first use, as the app does."""
+    return [auraface_file(RECOGNITION_FILE, RECOGNITION_SHA256), auraface_file(DETECTION_FILE, DETECTION_SHA256)]
 
 
-def check_models(yunet_way, pipeline, auraface, dataset, pairs):
-    """The two setup checks that need the models, on the first CHECK_IMAGES of LFW's images."""
-    ours, theirs, yunet_points, pipeline_points = [], [], [], []
+def check_models(yunet_way, pipeline, auraface, scrfd, dataset, pairs):
+    """The three setup checks that need the models, on the first CHECK_IMAGES of LFW's images."""
+    ours, theirs, yunet_points, pipeline_points, our_finds, their_finds = [], [], [], [], [], []
     for name in paired_images(pairs)[:CHECK_IMAGES]:
-        bgr = _bgr(Image.open(dataset.images_dir / name).convert("RGB"))
+        image = Image.open(dataset.images_dir / name).convert("RGB")
+        bgr = _bgr(image)
+        found = scrfd.find_faces_with_points(image)
+        our_finds.append(([f["box"] for f in found], [f["points"] for f in found]))
+        boxes, points = pipeline.app.det_model.detect(bgr, max_num=0, metric="default")
+        their_finds.append((boxes[:, :4], points))
         face = pipeline.nearest_face(bgr)
         if face is None:
             continue
         theirs.append(pipeline.vector(bgr, face))
-        ours.append(auraface.vector(line_up(bgr, face.kps)))
-        found = yunet_way.nearest_face(bgr)
+        ours.append(auraface.vector(image, face.kps))
+        found = yunet_way.nearest_face(image)
         if found is not None:
             yunet_points.append(found[1])
             pipeline_points.append(face.kps)
     check_same_vectors(ours, theirs)
     check_yunet_points(yunet_points, pipeline_points)
+    check_scrfd(our_finds, their_finds)
 
 
 # Running it
@@ -728,9 +709,9 @@ def main(data_dir=DATA_DIR):
             pipeline = AuraFacePipeline()
         except ImportError as e:
             raise SystemExit("Way C, AuraFace's own pipeline, needs insightface: pip install insightface") from e
-        auraface = AuraFace(model_files[0])
+        auraface = AuraFace()
         yunet_way = LinedUpYuNet(auraface)
-        check_models(yunet_way, pipeline, auraface, sets[0], pairs[sets[0].name])
+        check_models(yunet_way, pipeline, auraface, Scrfd(), sets[0], pairs[sets[0].name])
     except SetupCheckFailed as failed:
         raise SystemExit(f"Setup check failed: {failed}. No results saved.") from failed
 

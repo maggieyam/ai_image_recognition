@@ -1,0 +1,291 @@
+"""
+End-to-end tests for adding a known person (#55, tests designed in #63), in
+headless Chrome at 1280 px.
+
+- E1 uses the real page, server and models, and watches what the page asks to
+  say out loud (nothing comes out of the speaker).
+- E3, E4 and E5 mock the server with Playwright's routes, as in
+  pictures_to_story_ideas.py, and hold some replies back to see the page while
+  it waits. They need no models and no photos from data/.
+- E2 (the screens match the mockups in #55) is a manual check.
+
+Not part of the default `pytest` run (the file name doesn't start with
+"test_"). Run the mocked ones anywhere, as CI does on every PR push:
+
+    pytest tests/e2e -o python_files="*.py" -m "not real"
+
+and E1 (marked real) on the Mac, with the app running:
+
+    python app.py
+    pytest tests/e2e/adding_known_people.py -m real
+
+Needs `pip install playwright` (it uses the installed Google Chrome). E1 needs
+4 photos of one person's face, each with only them in it (from LFW, say), in
+data/e2e/known-faces/ (git-ignored: never put them in the repo), and skips
+without them. The photo with no face, the one with two faces and the copy are
+made in a temporary folder. E1 removes Anna and Ben from the app's semantic
+memory (memory/semantic.json) before it starts, and the ones it taught after;
+any the user already had are put back.
+"""
+import json
+import os
+import tempfile
+
+import pytest
+
+from brain.memory.semantic import SEMANTIC, known_people
+from pictures_to_story_ideas import (  # noqa: F401  (page and heard are fixtures)
+    REPO, VIEWPORT, FakeServer, choose, copies, drop, heard, made_picture, page, paste,
+)
+
+playwright = pytest.importorskip("playwright.sync_api")
+
+FOLDER = REPO / "data" / "e2e" / "known-faces"
+PHOTOS = sorted(p for p in FOLDER.glob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}) \
+    if FOLDER.is_dir() else []
+REMEMBER_SECONDS = 60  # a few model passes a photo; more when the models are cold
+SERVER_ERROR = "Something went wrong on the server. Please try again."
+
+
+def real(test):
+    """A test of the real app, with its models and photos. CI leaves it out with -m "not real"."""
+    return pytest.mark.real(pytest.mark.skipif(len(PHOTOS) < 4, reason=f"needs 4 photos in {FOLDER}")(test))
+
+
+# ---- The real app's semantic memory ----
+
+def _write_people(people, existed):
+    """Write semantic memory as the app does: a temporary file renamed over it. None left if there was none."""
+    if not people and not existed:
+        SEMANTIC.unlink(missing_ok=True)
+        return
+    SEMANTIC.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=SEMANTIC.parent, suffix=".tmp")
+    with os.fdopen(fd, "w") as out:
+        json.dump({"people": people}, out)
+    os.replace(temporary, SEMANTIC)
+
+
+@pytest.fixture
+def forget_people():
+    """
+    forget_people(names): the real app knows no one by these names while the
+    test runs. After it, the ones it taught are removed, and any the user had
+    are put back. Other people are never touched.
+    """
+    existed, kept, names = SEMANTIC.exists(), [], set()
+
+    def same(person):
+        return person["name"].strip().casefold() in names
+
+    def forget(*forgotten):
+        names.update(name.casefold() for name in forgotten)
+        people = known_people(SEMANTIC)
+        kept.extend(p for p in people if same(p))
+        _write_people([p for p in people if not same(p)], existed)
+
+    yield forget
+    _write_people([p for p in known_people(SEMANTIC) if not same(p)] + kept, existed)
+
+
+def memory_files():
+    """Every file in the app's memory/ but semantic memory itself."""
+    folder = SEMANTIC.parent
+    return sorted(p for p in folder.rglob("*") if p.is_file() and p != SEMANTIC) if folder.is_dir() else []
+
+
+def vectors_of(name):
+    """The face vectors the real app keeps under `name`, ignoring case; None if it doesn't know them."""
+    found = [p for p in known_people(SEMANTIC) if p["name"].casefold() == name.casefold()]
+    assert len(found) <= 1 and all(set(p) == {"name", "vectors"} for p in found)  # nothing but names and vectors
+    return found[0]["vectors"] if found else None
+
+
+# ---- Photos made for the test ----
+
+def no_face(folder):
+    from PIL import Image
+
+    path = folder / "no-face.png"
+    Image.new("RGB", (250, 250), (120, 160, 90)).save(path)
+    return path
+
+
+def two_faces(folder, first, second):
+    """`first` and `second`, side by side."""
+    from PIL import Image
+
+    left, right = Image.open(first).convert("RGB"), Image.open(second).convert("RGB")
+    both = Image.new("RGB", (left.width + right.width, max(left.height, right.height)))
+    both.paste(left, (0, 0))
+    both.paste(right, (left.width, 0))
+    path = folder / "two-faces.jpg"
+    both.save(path)
+    return path
+
+
+# ---- What the screen shows ----
+
+def results(page):
+    """The answer on each photo's tile, in order, "" for a photo without one."""
+    return page.eval_on_selector_all(
+        "#photos .tile", "els => els.map((t) => t.querySelector('.result')?.textContent ?? '')")
+
+
+def photo_count(page):
+    return page.locator("#photos .tile").count()
+
+
+def remember(page, then, timeout=REMEMBER_SECONDS):
+    """Click Remember and wait for the button that follows: Add another person or Try again."""
+    page.get_by_role("button", name="Remember", exact=True).click()
+    page.get_by_role("button", name=then).wait_for(timeout=timeout * 1000)
+
+
+def add_known_person(page, name, paths):
+    page.get_by_role("button", name="Add a known person").click()
+    page.get_by_label("Name").fill(name)
+    choose(page, "Choose Files", paths)
+
+
+# ---- Core test: real ----
+
+@real
+def test_e1_add_anna_fail_on_ben_add_to_anna_again(forget_people, page, heard, tmp_path):
+    anna, nobody = PHOTOS[:4], no_face(tmp_path)
+    both, (again,) = two_faces(tmp_path, anna[0], anna[1]), copies(tmp_path, anna[0], 1)
+    forget_people("Anna", "Ben")
+    files_before = memory_files()
+
+    # Voice on, Text off; Add a known person opens an empty screen.
+    page.get_by_role("button", name="Voice").click()
+    page.get_by_role("button", name="Text").click()
+    page.get_by_role("button", name="Add a known person").click()
+    assert page.get_by_role("heading", name="Add a known person").is_visible()
+    assert page.get_by_label("Name").input_value() == "" and photo_count(page) == 0
+    assert page.get_by_text("Paste or drop photos here").is_visible()
+
+    # Anna: paste 1, drop 1, choose 4: the 6th, the copy, isn't added, and the box hides.
+    page.get_by_label("Name").fill("Anna")
+    paste(page, [anna[0]])
+    drop(page, [anna[1]])
+    choose(page, "Choose Files", [anna[2], nobody, both, again])
+    assert photo_count(page) == 5
+    assert not page.get_by_text("Paste or drop more photos here").is_visible()
+    assert page.get_by_text("You can add up to 5 photos at a time.").is_visible()
+
+    # Remember: each photo's answer, in order, shown with Text off; nothing asked to be said.
+    remember(page, "Add another person")
+    assert results(page) == ["✓ Used", "✓ Used", "✓ Used", "✕ No face found", "✕ More than one face"]
+    assert page.get_by_role("status").filter(has_text="Anna").is_visible()
+    assert heard == []
+    vectors = vectors_of("Anna")
+    assert len(vectors) == 3 and all(len(v) == 512 for v in vectors)
+    assert memory_files() == files_before  # no photo saved
+
+    # Ben, with only the photo with no face: nothing kept, and why.
+    page.get_by_role("button", name="Add another person").click()
+    assert page.get_by_label("Name").input_value() == "" and photo_count(page) == 0
+    page.get_by_label("Name").fill("Ben")
+    choose(page, "Choose Files", [nobody])
+    remember(page, "Try again")
+    assert results(page) == ["✕ No face found"]
+    assert page.locator("#known-message.err").filter(has_text="Ben").is_visible()
+    assert vectors_of("Ben") is None
+
+    page.get_by_role("button", name="Back").click()
+    assert page.locator("#start").is_visible()
+
+    # After a reload, "anna" is the same person: a 4th vector.
+    page.reload()
+    add_known_person(page, "anna", [anna[3]])
+    remember(page, "Add another person")
+    assert results(page) == ["✓ Used"]
+    assert len(vectors_of("Anna")) == 4
+    assert heard == [] and memory_files() == files_before
+
+
+# ---- Edge cases: mocked ----
+
+class HoldingServer(FakeServer):
+    """
+    FakeServer, which also answers /known-people with `known_reply`, and holds
+    back its replies to the paths in `holding` until release(path).
+    """
+
+    def __init__(self, page):
+        self.holding, self.held = set(), []
+        self.known_reply = (200, {"photos": [{"used": True}]})
+        super().__init__(page)
+
+    def answer(self, route):
+        path = route.request.url[len(self.ORIGIN):]
+        if path in self.holding:
+            self.held.append(route)
+            return None
+        if path == "/known-people":
+            status, body = self.known_reply
+            return route.fulfill(status=status, json=body)
+        return super().answer(route)
+
+    def release(self, path):
+        """Answer the held requests for `path`, and any still to come, from now on."""
+        self.holding.discard(path)
+        held, self.held = self.held, []
+        for route in held:
+            self.answer(route)
+
+
+@pytest.fixture
+def server(browser):
+    page = browser.new_context(viewport=VIEWPORT).new_page()
+    yield HoldingServer(page)
+    page.context.close()
+
+
+def test_e3_add_a_known_person_is_greyed_while_describing_and_writing_ideas(server, tmp_path):
+    page, expect = server.page, playwright.expect
+    know = page.get_by_role("button", name="Add a known person")
+    assert know.is_enabled()  # on the start screen
+
+    server.holding.add("/analyze")
+    choose(page, "Choose Files", [made_picture(tmp_path)])
+    page.get_by_role("button", name="Describe images").click()
+    expect(know).to_be_disabled()  # under the collection
+    server.release("/analyze")
+    expect(know).to_be_enabled()
+
+    server.holding.add("/story/plan")
+    page.get_by_role("button", name="Brainstorm story ideas").click()
+    expect(know).to_be_disabled()
+    server.release("/story/plan")
+    page.get_by_role("button", name="Brainstorm again").wait_for()
+    expect(know).to_be_enabled()
+
+
+def test_e4_while_remembering_back_is_greyed_and_a_pasted_picture_isnt_added(server, tmp_path):
+    page, expect = server.page, playwright.expect
+    photo, pasted = copies(tmp_path, made_picture(tmp_path), 2)
+    add_known_person(page, "Anna", [photo])
+    server.holding.add("/known-people")
+    page.get_by_role("button", name="Remember", exact=True).click()
+    expect(page.get_by_role("button", name="Remembering…")).to_be_disabled()
+    assert page.get_by_text("Remembering Anna…").is_visible()
+    assert page.get_by_role("button", name="Back").is_disabled()
+    screen = page.inner_html("#known")
+    paste(page, [pasted])
+    assert photo_count(page) == 1 and page.inner_html("#known") == screen
+    server.release("/known-people")
+    page.get_by_role("button", name="Add another person").wait_for()
+    assert results(page) == ["✓ Used"]
+
+
+def test_e5_a_server_error_shows_in_the_couldnt_remember_layout_keeping_the_name_and_photos(server, tmp_path):
+    page = server.page
+    server.known_reply = (500, {"error": SERVER_ERROR})
+    add_known_person(page, "Anna", [made_picture(tmp_path)])
+    remember(page, "Try again")
+    assert page.locator("#known-message.err").filter(has_text=SERVER_ERROR).is_visible()
+    assert page.get_by_label("Name").input_value() == "Anna"
+    assert photo_count(page) == 1 and results(page) == [""]  # the error in place of the photos' answers
+    assert page.get_by_text("Paste or drop more photos here").is_visible()

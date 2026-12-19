@@ -53,6 +53,8 @@
   .drop .hint { font-size:15px; max-width:500px; }
   .or { display:flex; align-items:center; gap:12px; color:var(--muted); width:280px; }
   .or::before, .or::after { content:""; flex:1; border-top:1px solid var(--line); }
+  .know { margin:20px 0 0; color:var(--muted); display:flex; align-items:center; gap:12px; }
+  .know .plain { color:var(--text); }
 
   /* 2. Pictures chosen */
   #pick { display:flex; align-items:center; justify-content:center; padding:24px; }
@@ -73,7 +75,22 @@
             border-radius:8px; cursor:pointer; }
   .option input { width:20px; height:20px; margin:0; accent-color:var(--pick); }
   .actions { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
-  .actions #describe { margin-left:auto; }
+  .actions :is(#describe, #remember) { margin-left:auto; }
+
+  /* Adding a known person */
+  #known { display:flex; align-items:center; justify-content:center; padding:24px; overflow-y:auto; }
+  #known h1 { font-size:24px; margin:0 0 6px; }
+  #known .about { margin:0 0 16px; }
+  .name-field { display:flex; flex-direction:column; gap:6px; margin-bottom:16px; }
+  .name-field input { width:320px; max-width:100%; height:44px; padding:0 12px; border:1px solid var(--muted);
+                      border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
+  #known .drop { width:100%; padding:24px 32px; margin-bottom:16px; text-align:center; }
+  #known .or { width:200px; }
+  #known :is(.drop.off, input:disabled, .remove:disabled) { opacity:.45; cursor:default; }
+  .tile .result { position:absolute; left:0; right:0; bottom:0; padding:6px 10px; font-size:13px; font-weight:700;
+                  background:var(--bg); text-align:left; }
+  .tile .result.no { color:var(--no); }
+  .known-message { margin:0 0 16px; }
 
   /* 3–5. Messages, the collection, and the story ideas beside them */
   #chat { display:flex; }
@@ -159,6 +176,8 @@
     <div class="or">or</div>
     <button type="button" class="go" id="choose">Choose Files</button>
   </div>
+  <p class="know">Want me to know someone by name?
+    <button type="button" class="plain" id="know-from-start">Add a known person</button></p>
 </section>
 
 <section class="screen" id="pick" hidden>
@@ -183,12 +202,39 @@
   </div>
 </section>
 
+<section class="screen" id="known" hidden>
+  <div class="chosen">
+    <h1>Add a known person</h1>
+    <p class="muted about" id="known-about">Add up to 5 photos of their face, such as front, left and right, with only them in each. I keep what their face looks like, not the photos.</p>
+    <div class="name-field" id="name-field">
+      <label for="known-name">Name</label>
+      <input type="text" id="known-name" autocomplete="off">
+    </div>
+    <div class="tiles" id="photos"></div>
+    <p class="note" id="too-many-photos" role="status" hidden>You can add up to 5 photos at a time.</p>
+    <p class="known-message" id="known-message" role="status" hidden></p>
+    <div class="drop" id="photo-drop">
+      <div class="drop-title" id="photo-drop-title">Paste or drop photos here</div>
+      <div class="hint">Copy a photo and press Ctrl+V (Cmd+V on a Mac), or drag photos onto this box.</div>
+      <div class="or">or</div>
+      <button type="button" class="plain" id="choose-photos">Choose Files</button>
+    </div>
+    <p class="thinking" id="remembering" hidden></p>
+    <div class="actions">
+      <button type="button" class="plain" id="known-back">Back</button>
+      <span id="photo-count"></span>
+      <button type="button" class="go" id="remember">Remember</button>
+    </div>
+  </div>
+</section>
+
 <section class="screen" id="chat" hidden>
   <div class="talk">
     <div class="messages" id="messages"><div class="column" id="replies" aria-live="polite"></div></div>
     <div class="shelf"><div class="column">
       <div id="shelf"></div>
       <button type="button" class="plain" id="add-pictures">+ Add pictures</button>
+      <button type="button" class="plain" id="know-from-chat">Add a known person</button>
     </div></div>
   </div>
   <aside class="ideas" id="ideas" hidden>
@@ -388,13 +434,14 @@ async function post(url, body) {
 }
 
 // Shrink big images before uploading them; the server would shrink them to
-// this size anyway. Unreadable files go up as-is for the server to report.
+// this size anyway. With `always`, every image goes as a JPEG, so several fit
+// in one request. Unreadable files go up as-is for the server to report.
 const MAX_SIDE = 1600;
-async function shrink(file) {
+async function shrink(file, always = false) {
   let bitmap;
   try { bitmap = await createImageBitmap(file); } catch { return file; }
-  const scale = MAX_SIDE / Math.max(bitmap.width, bitmap.height);
-  if (scale >= 1) return file;
+  const scale = Math.min(MAX_SIDE / Math.max(bitmap.width, bitmap.height), 1);
+  if (scale === 1 && !always) return file;
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
@@ -769,12 +816,14 @@ function showButtons() {
   go.disabled = collection.busy || (ideas.running && theseIdeas);
   go.textContent = ideas.running && theseIdeas ? ideas.progress
     : theseIdeas ? "Brainstorm again" : "Brainstorm story ideas";
+  // One feature at a time: no teaching while pictures are described or ideas written.
+  for (const id of ["know-from-start", "know-from-chat"]) $(id).disabled = collection.busy || ideas.running;
 }
 
 // ---- Screens and choosing pictures ----
 
 function showScreen(name) {
-  for (const id of ["start", "pick", "chat"]) $(id).hidden = id !== name;
+  for (const id of ["start", "pick", "chat", "known"]) $(id).hidden = id !== name;
 }
 
 let picked = [];  // { file, url, id } for each picture chosen, before describing them; id is a promise
@@ -830,9 +879,141 @@ function describePicked() {
   collection.describe(pictures, fresh);
 }
 
+// ---- Adding a known person ----
+// A name and up to MAX_PICKED photos of their face, sent together. The answer
+// is only ever shown on this screen, never said or put in the notice: Text and
+// Voice don't touch it.
+const known = {
+  photos: [],          // { file, url, result } for each photo; result is the server's answer for it
+  state: "choosing",   // then "remembering", and "remembered" or "failed"
+  name: "",            // as sent
+  from: "start",       // the screen Back returns to
+};
+
+function startKnown() {
+  if (collection.busy || ideas.running) return;
+  known.from = $("chat").hidden ? "start" : "chat";
+  clearKnown();
+  showScreen("known");
+  $("known-name").focus();
+}
+
+function clearKnown() {
+  for (const { url } of known.photos) URL.revokeObjectURL(url);
+  known.photos = []; known.state = "choosing"; known.name = "";
+  $("known-name").value = "";
+  $("too-many-photos").hidden = true;
+  $("known-message").hidden = true;
+  showKnown();
+}
+
+function addPhotos(files) {
+  files = [...files];
+  if (known.state === "remembering" || known.state === "remembered" || !files.length) return;
+  const room = MAX_PICKED - known.photos.length;
+  known.photos.push(...files.slice(0, Math.max(room, 0)).map((file) =>
+    ({ file, url: URL.createObjectURL(file), result: null })));
+  $("too-many-photos").hidden = files.length <= room;
+  showKnown();
+}
+
+// A photo's answer, on a strip across the bottom of its tile.
+function resultHtml({ used, why }) {
+  return used ? `<div class="result">✓ Used</div>` : `<div class="result no">✕ ${esc(why)}</div>`;
+}
+
+function showKnown() {
+  const { photos, state } = known, n = photos.length;
+  const busy = state === "remembering", done = state === "remembered";
+  $("photos").innerHTML = photos.map((photo, i) =>
+    `<div class="tile">${pictureHtml(photo, `Photo ${i + 1}`)}`
+    + (done ? "" : `<button type="button" class="remove" data-remove-photo="${i}" aria-label="Remove photo ${i + 1}"`
+      + `${busy ? " disabled" : ""}>✕</button>`)
+    + (photo.result ? resultHtml(photo.result) : "") + `</div>`
+  ).join("");
+  $("photos").querySelectorAll("[data-remove-photo]").forEach((button) => button.onclick = () => {
+    URL.revokeObjectURL(known.photos.splice(Number(button.dataset.removePhoto), 1)[0].url);
+    $("too-many-photos").hidden = true;
+    showKnown();
+  });
+  $("known-about").hidden = $("name-field").hidden = done;
+  $("photo-drop").hidden = done || n >= MAX_PICKED;
+  $("photo-drop").classList.toggle("off", busy);
+  $("photo-drop-title").textContent = n ? "Paste or drop more photos here" : "Paste or drop photos here";
+  $("photo-count").hidden = done;
+  $("photo-count").textContent = `${n} photo${n === 1 ? "" : "s"} chosen · up to ${MAX_PICKED} at a time`;
+  $("remembering").hidden = !busy;
+  $("remembering").textContent = `Remembering ${known.name}…`;
+  for (const id of ["known-name", "choose-photos", "known-back"]) $(id).disabled = busy;
+  showRemember();
+}
+
+function showRemember() {
+  const { state } = known;
+  $("remember").textContent = { remembering: "Remembering…", remembered: "Add another person", failed: "Try again" }[state]
+    || "Remember";
+  $("remember").disabled = state === "remembering"
+    || (state !== "remembered" && (!$("known-name").value.trim() || !known.photos.length));
+}
+
+function knownMessage(text, error) {
+  $("known-message").textContent = text;
+  $("known-message").classList.toggle("err", error);
+  $("known-message").hidden = false;
+}
+
+// Why a photo wasn't used, as the end of a sentence.
+const WHY_NOT = { "No face found": "I found no face in it", "More than one face": "it shows more than one face" };
+
+async function rememberPerson() {
+  const name = $("known-name").value.trim(), photos = known.photos;
+  if (known.state === "remembering" || !name || !photos.length) return;
+  known.state = "remembering"; known.name = name;
+  $("known-message").hidden = true;
+  $("too-many-photos").hidden = true;
+  for (const photo of photos) photo.result = null;
+  showKnown();
+  try {
+    const form = new FormData();
+    form.append("name", name);
+    for (const photo of photos) form.append("file", await shrink(photo.file, true));
+    const answer = await post("/known-people", form);
+    answer.photos.forEach((result, i) => { photos[i].result = result; });
+    const used = answer.photos.filter((result) => result.used).length;
+    if (used) {
+      known.state = "remembered";
+      const unused = answer.photos.map((result, i) => (result.used ? ""
+        : ` Photo ${i + 1} isn't used: ${WHY_NOT[result.why] || result.why.toLowerCase()}.`)).join("");
+      knownMessage(`I'll remember ${name}, from ${used} of ${photos.length} photo${photos.length === 1 ? "" : "s"}.${unused}`, false);
+    } else {
+      known.state = "failed";
+      knownMessage(`I couldn't remember ${name}: no photo shows exactly one face, so nothing was saved. `
+        + "Remove these, add others, and try again.", true);
+    }
+  } catch (err) {
+    known.state = "failed";
+    knownMessage(`I couldn't remember ${name}. ${err.message}`, true);
+  }
+  showKnown();
+}
+
+$("know-from-start").onclick = $("know-from-chat").onclick = startKnown;
+$("known-name").oninput = showRemember;
+$("choose-photos").onclick = () => $("file").click();
+$("known-back").onclick = () => { clearKnown(); showScreen(known.from); };
+$("remember").onclick = () => {
+  if (known.state !== "remembered") return rememberPerson();
+  clearKnown();
+  $("known-name").focus();
+};
+
+// Pictures for the collection, or photos of the known person on its screen.
+const knownShown = () => !$("known").hidden;
+const addFiles = (files) => (knownShown() ? addPhotos(files) : addPictures(files));
+
 $("choose").onclick = () => $("file").click();
 $("add-pictures").onclick = () => { if (!collection.busy) $("file").click(); };
-$("file").onchange = () => { addPictures($("file").files); $("file").value = ""; };
+$("file").onchange = () => { addFiles($("file").files); $("file").value = ""; };
 $("back").onclick = back;
 $("describe").onclick = describePicked;
 
@@ -844,22 +1025,23 @@ document.addEventListener("paste", (e) => {
   });
   if (!files.length) return;
   e.preventDefault();
-  addPictures(files);
+  addFiles(files);
 });
 
-// Drop pictures anywhere; the start screen's box shows where.
+// Drop pictures anywhere; the start screen's box, or the known person's, shows where.
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+const DROP_BOXES = ["drop", "photo-drop"];
 document.addEventListener("dragover", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();  // or the browser opens the file instead of this page
-  $("drop").classList.toggle("over", $("drop").contains(e.target));
+  for (const id of DROP_BOXES) $(id).classList.toggle("over", $(id).contains(e.target));
 });
-document.addEventListener("dragleave", () => $("drop").classList.remove("over"));
+document.addEventListener("dragleave", () => DROP_BOXES.forEach((id) => $(id).classList.remove("over")));
 document.addEventListener("drop", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  $("drop").classList.remove("over");
-  addPictures(e.dataTransfer.files);
+  DROP_BOXES.forEach((id) => $(id).classList.remove("over"));
+  addFiles(e.dataTransfer.files);
 });
 
 showButtons();

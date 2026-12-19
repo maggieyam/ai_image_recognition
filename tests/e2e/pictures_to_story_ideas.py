@@ -39,7 +39,7 @@ import pytest
 
 from brain.memory.remember import EPISODES
 
-playwright = pytest.importorskip("playwright.sync_api")
+pytest.importorskip("playwright.sync_api")  # skips this file without Playwright
 
 REPO = Path(__file__).resolve().parents[2]
 URL = os.environ.get("E2E_URL", "http://127.0.0.1:8000")
@@ -59,15 +59,7 @@ IDEA_SECONDS = 300
 VIEWPORT = {"width": 1280, "height": 800}
 
 
-# ---- Browser ----
-
-@pytest.fixture(scope="session")
-def browser():
-    with playwright.sync_playwright() as p:
-        chrome = p.chromium.launch(channel="chrome", headless=True)
-        yield chrome
-        chrome.close()
-
+# ---- Browser (the browser itself is in conftest.py) ----
 
 @pytest.fixture
 def page(browser):

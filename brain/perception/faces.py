@@ -6,6 +6,9 @@ like they feel. Putting that into words is language/speech.py.
    each one is.
 2. The face-emotion model: read each character's face.
 
+face_vectors finds the same main characters, but with SCRFD for close-ups, and
+gives the AuraFace vector of each one's face: the faces the app is taught.
+
 Why a face model reads the emotion: guessing feelings from Florence-2's
 description alone, Qwen 1.5B got 7 of 40 OASIS face photos right; worded from
 the face model's results, 23 of 40 (as many as the face model).
@@ -119,6 +122,41 @@ def main_characters(faces, image_height):
     big = [f for f in faces if _height(f) >= MIN_FACE_HEIGHT * image_height]
     biggest = sorted(big, key=_height, reverse=True)[:MAX_PEOPLE]
     return sorted(biggest, key=lambda f: f["box"][0])
+
+
+def face_vectors(image, yunet, scrfd, auraface):
+    """
+    The AuraFace vector of each main character's face in a PIL image, left to
+    right, [] if there's none. They're found as find_characters finds them,
+    but each with its 5 points, to line it up by: YuNet finds the faces, and
+    when it misses a close-up filling the frame, SCRFD looks on the image with
+    a border, which it needs to find a face that fills the frame (issue #54).
+    """
+    # Imported here, not at the top: auraface.py needs OpenCV and ONNX Runtime,
+    # and the page's tests import this module (through remember.py) without them.
+    from brain.networks.auraface import with_border
+
+    faces = _clean_faces(yunet.find_faces_with_points(image), image.size)
+    characters = main_characters(faces, image.height)
+    if not characters and len(faces) <= 1:
+        bordered = with_border(image)
+        border = (bordered.width - image.width) // 2
+        faces = [
+            {"box": [v - border for v in f["box"]], "points": [[x - border, y - border] for x, y in f["points"]]}
+            for f in scrfd.find_faces_with_points(bordered)
+        ]
+        characters = main_characters(_clean_faces(faces, image.size), image.height)
+    return [auraface.vector(image, c["points"]) for c in characters]
+
+
+def _clean_faces(faces, size):
+    """The faces whose boxes _clean_boxes keeps, each with its box cleaned, and its points."""
+    kept = []
+    for face in faces:
+        box = _clean_boxes([face["box"]], size)
+        if box:
+            kept.append({**face, "box": box[0]})
+    return kept
 
 
 def _height(face):

@@ -3,8 +3,8 @@ The GPU the networks run on: CUDA (the Jetson) or Metal (a Mac with Apple
 silicon). There's no falling back to the CPU: without a usable GPU, the app
 stops as it starts and says why, rather than quietly running slowly.
 
-Two small networks are exceptions: YuNet always runs on the CPU (yunet.py),
-and Piper does on a Mac (piper.py).
+Three small networks are exceptions: YuNet and SCRFD always run on the CPU
+(yunet.py, scrfd.py), and Piper does on a Mac (piper.py).
 """
 import platform
 import threading

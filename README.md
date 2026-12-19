@@ -34,8 +34,8 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open http://127.0.0.1:8000. Installing compiles llama.cpp, which takes a few minutes, and the first run downloads about 2.3 GB of model weights.
-**It needs a GPU**: a Mac with Apple silicon, or an NVIDIA GPU with CUDA. Without one it stops as it starts and says why. Two small models are exceptions: YuNet always runs on the CPU, and Piper does on a Mac. Intel Macs aren't supported.
+Open http://127.0.0.1:8000. Installing compiles llama.cpp, which takes a few minutes, and the first run downloads about 2.6 GB of model weights.
+**It needs a GPU**: a Mac with Apple silicon, or an NVIDIA GPU with CUDA. Without one it stops as it starts and says why. Three small models are exceptions: YuNet and SCRFD always run on the CPU, and Piper does on a Mac. Intel Macs aren't supported.
 
 Use Python 3.10, which is also what JetPack 6 has. ONNX Runtime has no build for Python 3.15 yet.
 

@@ -16,6 +16,13 @@ class FakeBrain:
         self.perceived, self.fails, self.busy, self.written = [], False, False, []
         self.mouth, self.voice, self.said_aloud, self.hushed = mouth, voice, [], 0
         self.language_model = language_model
+        self.taught, self.memory_fails = [], False
+
+    def remember_person(self, name, images):
+        if self.memory_fails:
+            raise OSError("the memory file can't be read")
+        self.taught.append((name, images))
+        return [{"used": True} if image is not None else {"used": False, "why": "No face found"} for image in images]
 
     def perceive(self, **stimulus):
         self.perceived.append(stimulus)
@@ -245,3 +252,42 @@ def test_the_language_model_is_chosen_with_language_model(monkeypatch):
         assert app.brain.language_model == "qwen-1.5b"
     finally:
         sys.modules.pop("app", None)
+
+
+def teach(web, name, files):
+    data = {"file": [(file, f"photo-{n}.png") for n, file in enumerate(files)]}
+    if name is not None:
+        data["name"] = name
+    return web.app.test_client().post("/known-people", data=data)
+
+
+def test_a_known_person_is_taught_with_every_photo_in_order_and_the_page_hears_how_each_went(web):
+    taught = teach(web, "  Anna ", [picture(), io.BytesIO(b"not a picture"), picture()])
+    assert taught.status_code == 200
+    assert taught.get_json() == {"photos": [{"used": True}, {"used": False, "why": "No face found"}, {"used": True}]}
+    ((name, images),) = web.brain.taught
+    assert name == "Anna"  # trimmed
+    assert [image.size if image is not None else None for image in images] == [(40, 30), None, (40, 30)]  # None: unreadable
+
+
+@pytest.mark.parametrize("name, photos", [
+    (None, 1), ("", 1), ("   ", 1),  # no name
+    ("a" * 101, 1),  # a name over 100 characters
+    ("Anna", 0), ("Anna", 6),  # no photo, or more than 5
+])
+def test_a_known_person_without_a_name_or_with_no_photos_or_too_many_is_refused_with_its_reason(web, name, photos):
+    refused = teach(web, name, [picture() for _ in range(photos)])
+    assert refused.status_code == 400 and refused.get_json()["error"]
+    assert web.brain.taught == []
+
+
+def test_a_name_of_100_characters_and_5_photos_are_taught(web):
+    assert teach(web, "a" * 100, [picture() for _ in range(5)]).status_code == 200
+    assert len(web.brain.taught[0][1]) == 5
+
+
+def test_a_memory_that_fails_tells_the_page_with_an_error(web):
+    web.brain.memory_fails = True
+    failed = teach(web, "Anna", [picture()])
+    assert failed.status_code == 500
+    assert failed.get_json() == {"error": "Something went wrong on the server. Please try again."}

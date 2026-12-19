@@ -247,3 +247,62 @@ def test_without_a_mouth_the_brain_says_nothing_out_loud(tmp_path):
     brain = brain_with(faces=[], episodes=tmp_path)
     assert brain.say_aloud("I saw a man.") is False and brain.talking() is False
     brain.hush()  # nothing to stop
+
+
+class FacesByColour:
+    """Finds as many main characters as a photo's red value, each with its own 5 points."""
+
+    def find_faces_with_points(self, photo):
+        count = photo.getpixel((0, 0))[0]
+        return [{"box": [100 * n, 100, 100 * n + 90, 400], "points": [[100 * n + 1, 101]] * 5} for n in range(count)]
+
+
+class FindsNothing:
+    def find_faces_with_points(self, photo):
+        return []
+
+
+class FakeAuraFace:
+    """A face's vector: the photo's green value, and where the face is."""
+
+    def vector(self, photo, points):
+        return [photo.getpixel((0, 0))[1] / 100, points[0][0] / 1000]
+
+
+def brain_that_remembers(semantic):
+    brain = Brain.__new__(Brain)
+    brain.yunet, brain.scrfd, brain.auraface = FacesByColour(), FindsNothing(), FakeAuraFace()
+    brain.semantic = semantic
+    return brain
+
+
+def photo(faces, shade=0):
+    return Image.new("RGB", (500, 500), (faces, shade, 0))
+
+
+def test_only_photos_with_exactly_one_face_are_taught_and_each_photo_says_why_not(tmp_path):
+    memory = tmp_path / "semantic.json"
+    photos = [photo(1, 10), photo(0), photo(1, 20), photo(2), None, photo(1, 30)]  # None: a file the eye can't read
+    results = brain_that_remembers(memory).remember_person("Anna", photos)
+    assert results == [
+        {"used": True}, {"used": False, "why": "No face found"}, {"used": True},
+        {"used": False, "why": "More than one face"}, {"used": False, "why": "No face found"}, {"used": True},
+    ]
+    assert json.loads(memory.read_text()) == {
+        "people": [{"name": "Anna", "vectors": [[0.1, 0.001], [0.2, 0.001], [0.3, 0.001]]}]}
+
+
+def test_with_no_photo_it_can_use_nothing_is_remembered(tmp_path):
+    memory = tmp_path / "semantic.json"
+    results = brain_that_remembers(memory).remember_person("Ben", [photo(0), photo(3)])
+    assert [r["used"] for r in results] == [False, False]
+    assert not memory.exists()
+
+
+def test_teaching_the_same_person_again_adds_to_them(tmp_path):
+    memory = tmp_path / "semantic.json"
+    brain = brain_that_remembers(memory)
+    brain.remember_person("Anna", [photo(1, 10), photo(1, 20), photo(1, 30)])
+    brain.remember_person("anna", [photo(1, 40)])
+    (anna,) = json.loads(memory.read_text())["people"]
+    assert anna["name"] == "Anna" and len(anna["vectors"]) == 4

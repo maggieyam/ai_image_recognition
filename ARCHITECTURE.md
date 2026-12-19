@@ -16,6 +16,7 @@ brain/
   language/      speech.py  sentences.py   putting what it has to say into words
   imagination/   story.py                  story ideas
   memory/        remember.py               each picture's episode: what the app worked out about it
+                 semantic.py               the people the app knows: each one's name and face vectors
 app.py                                     the web server: requests, and checks on what they send
 web/                                       the page
 ```

@@ -1,6 +1,6 @@
 from PIL import Image
 
-from brain.perception.faces import MAX_PEOPLE, ReadFaces, _clean_boxes, main_characters
+from brain.perception.faces import MAX_PEOPLE, ReadFaces, _clean_boxes, face_vectors, main_characters
 from brain.workspace import Workspace
 
 
@@ -112,3 +112,65 @@ def test_no_characters_when_looking_for_faces_fails():
     workspace = Workspace(image=Image.new("RGB", (500, 500)))
     events = list(ReadFaces(Broken(), None, None).run(workspace))
     assert workspace["characters"] == [] and events[1] == {"characters": []}
+
+
+def found(box, points=None):
+    """A face as YuNet and SCRFD find it: its box and its 5 points."""
+    x1, y1, x2, y2 = box
+    return {"box": box, "points": points or [[x1 + 1, y1 + 1]] * 5}
+
+
+class FakeFaceFinder:
+    """Finds the given faces with their points; records the pictures it looked at."""
+
+    def __init__(self, faces):
+        self.faces, self.looked_at = faces, []
+
+    def find_faces_with_points(self, image):
+        self.looked_at.append(image)
+        return self.faces
+
+
+class FakeAuraFace:
+    """A face's vector is where its first point is, in the picture it was given."""
+
+    def __init__(self):
+        self.images = []
+
+    def vector(self, image, points):
+        self.images.append(image)
+        return points[0]
+
+
+def vectors(photo, yunet_faces, scrfd_faces=()):
+    yunet, scrfd, auraface = FakeFaceFinder(yunet_faces), FakeFaceFinder(list(scrfd_faces)), FakeAuraFace()
+    return face_vectors(photo, yunet, scrfd, auraface), scrfd, auraface
+
+
+def test_each_main_characters_vector_comes_from_their_own_5_points_left_to_right():
+    photo = Image.new("RGB", (500, 500))
+    right, left = found([300, 100, 400, 250]), found([50, 100, 150, 250])
+    got, scrfd, auraface = vectors(photo, [right, left, found([0, 0, 10, 10])])  # and a tiny face in the background
+    assert got == [[51, 101], [301, 101]]
+    assert auraface.images == [photo, photo] and scrfd.looked_at == []
+
+
+def test_scrfd_looks_for_a_close_up_yunet_missed_on_the_photo_with_a_border():
+    photo = Image.new("RGB", (400, 300))  # a border of 100 px: a quarter of the width
+    close_up = found([110, 110, 490, 390], [[200, 210], [300, 210], [250, 260], [210, 320], [290, 320]])
+    got, scrfd, auraface = vectors(photo, [found([0, 0, 10, 10])], [close_up])
+    (bordered,) = scrfd.looked_at
+    assert bordered.size == (600, 500)
+    assert got == [[100, 110]]  # its points, moved back onto the photo
+    assert auraface.images == [photo]
+
+
+def test_a_crowd_of_small_faces_doesnt_make_scrfd_look():
+    crowd = [found([x, 10, x + 10, 20]) for x in range(0, 100, 20)]
+    got, scrfd, _ = vectors(Image.new("RGB", (500, 500)), crowd, [found([100, 100, 400, 450])])
+    assert got == [] and scrfd.looked_at == []
+
+
+def test_no_face_found_by_either_has_no_vector():
+    got, scrfd, _ = vectors(Image.new("RGB", (500, 500)), [], [])
+    assert got == [] and len(scrfd.looked_at) == 1

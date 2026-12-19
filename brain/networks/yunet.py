@@ -1,8 +1,8 @@
 """
 YuNet, OpenCV's face detector (MIT licence, 230 KB), downloaded to models/ on
 first use. It finds the faces in everyday photos (people from the waist up)
-that Florence-2 only labels "person"; Florence-2 still finds the faces in
-close-ups, which YuNet misses.
+that Florence-2 only labels "person", each with 5 points to line it up by;
+Florence-2 and SCRFD find the faces in close-ups, which YuNet misses.
 
 It runs on the CPU: OpenCV's pip packages can't run it on CUDA or Metal. It's
 small enough for that (about 4 ms for a 512x512 picture on an M5 Max).
@@ -39,13 +39,25 @@ class YuNet:
 
     def find_faces(self, image):
         """The boxes [x1, y1, x2, y2] of the faces in a PIL image."""
+        return [face["box"] for face in self.find_faces_with_points(image)]
+
+    def find_faces_with_points(self, image):
+        """
+        The faces in a PIL image: [{"box": [x1, y1, x2, y2], "points": [[x, y],
+        ...]}, ...], with 5 points each. OpenCV names them right eye, left eye,
+        nose tip, right and left mouth corners: the person's right is the
+        image's left, so they're in the order AuraFace lines faces up by
+        (auraface.py's ARCFACE_POINTS).
+        """
         bgr = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2BGR)
         with self.lock:
             self.detector.setInputSize(image.size)
             _, found = self.detector.detect(bgr)
-        if found is None:
-            return []
-        return [[x, y, x + w, y + h] for x, y, w, h in found[:, :4]]
+        faces = []
+        for row in [] if found is None else found.tolist():
+            x, y, w, h = row[:4]
+            faces.append({"box": [x, y, x + w, y + h], "points": [row[i:i + 2] for i in range(4, 14, 2)]})
+        return faces
 
 
 def _yunet_file():

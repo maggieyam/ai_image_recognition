@@ -9,19 +9,26 @@ sense is skipped whenever that sense took in nothing.
 
 What the brain says goes to whoever is listening as words. Given a mouth
 (effectors/mouth.py), it can also say them out loud when asked to.
+
+It can also be taught a person, by name and photos of their face, which it
+keeps in semantic memory (memory/semantic.py). That isn't an ability: no
+picture is perceived, and no episode is kept.
 """
 from brain.affect.mood import MOODS, Mood
 from brain.ability import check_wiring, run
 from brain.imagination.story import GENRES, MAX_IDEAS, StoryWriter
 from brain.language.speech import Speak
 from brain.memory.remember import EPISODES, Remember, recall
+from brain.memory.semantic import SEMANTIC, add_face_vectors
 from brain.networks import voices
+from brain.networks.auraface import AuraFace
 from brain.networks.clip import Clip
 from brain.networks.face_emotion import FaceEmotion
 from brain.networks.florence import Florence
 from brain.networks.qwen import Busy, Qwen, SharedQwen
+from brain.networks.scrfd import Scrfd
 from brain.networks.yunet import YuNet
-from brain.perception.faces import ReadFaces
+from brain.perception.faces import ReadFaces, face_vectors
 from brain.perception.sight import Sight
 from brain.workspace import Workspace
 
@@ -37,6 +44,8 @@ STORY_WAIT = 30  # seconds a story waits for Qwen before Busy
 # story) before it's said in plain sentences instead; perceiving never fails
 # on it.
 SPEECH_WAIT = 5
+# Why a photo of a person being taught isn't used.
+NO_FACE, MORE_THAN_ONE_FACE = "No face found", "More than one face"
 
 
 def build_abilities(florence, clip, yunet, face_emotion, episodes):
@@ -73,7 +82,9 @@ class Brain:
         self.qwen = SharedQwen(qwen)
         self.writer = StoryWriter(qwen)
         self.episodes = EPISODES
-        self.abilities = build_abilities(florence, clip, YuNet(), FaceEmotion(), self.episodes)
+        self.yunet, self.scrfd, self.auraface = YuNet(), Scrfd(), AuraFace()
+        self.semantic = SEMANTIC
+        self.abilities = build_abilities(florence, clip, self.yunet, FaceEmotion(), self.episodes)
         # A brain with no mouth has no use for a voice, so none is loaded.
         # (The voice box makes sound; the workspace's "voice" is a turn at Qwen.)
         self.mouth = mouth
@@ -138,3 +149,24 @@ class Brain:
         """The story seed for one planned idea, or None. Raises Busy if Qwen stays taken."""
         with self.qwen.hold(STORY_WAIT):
             return self.writer.write(description, mood, idea)
+
+    def remember_person(self, name, images):
+        """
+        Teach the brain a person: the vector of their face in each of `images`
+        (PIL images; None for a file the eyes couldn't read) that shows exactly
+        one main character, added to whoever is called `name` in semantic
+        memory, in one write. Nothing is written if no image can be used. Each
+        image's result, in order: {"used": True}, or {"used": False, "why":
+        NO_FACE or MORE_THAN_ONE_FACE}.
+        """
+        results, vectors = [], []
+        for image in images:
+            found = [] if image is None else face_vectors(image, self.yunet, self.scrfd, self.auraface)
+            if len(found) == 1:
+                vectors.append(found[0])
+                results.append({"used": True})
+            else:
+                results.append({"used": False, "why": MORE_THAN_ONE_FACE if found else NO_FACE})
+        if vectors:
+            add_face_vectors(self.semantic, name, vectors)
+        return results

@@ -61,6 +61,23 @@ def test_a_failed_save_keeps_nothing_of_it(tmp_path):
     assert known_people(memory) == [{"name": "Anna", "vectors": ANNA}]
 
 
+def test_a_save_sqlite_ends_itself_raises_its_own_error_and_keeps_nothing_of_it(tmp_path, monkeypatch):
+    memory = tmp_path / "semantic.db"
+    add_face_vectors(memory, "Anna", ANNA)
+    connect = sqlite3.connect
+
+    def full_disk(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.execute("PRAGMA max_page_count = 1")  # no room to grow, so SQLite rolls back by itself
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", full_disk)
+    with pytest.raises(sqlite3.OperationalError, match="full"):
+        add_face_vectors(memory, "Ben", [[0.1] * 512] * 50)
+    monkeypatch.undo()
+    assert known_people(memory) == [{"name": "Anna", "vectors": ANNA}]
+
+
 def test_a_memory_file_that_cant_be_read_fails_and_is_left_as_it_is(tmp_path):
     memory = tmp_path / "semantic.db"
     memory.write_bytes(b"not a database, and long enough to have a header....")

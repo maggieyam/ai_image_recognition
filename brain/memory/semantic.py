@@ -60,7 +60,8 @@ def add_face_vectors(file, name, vectors):
                            [(person, array("d", (float(x) for x in vector)).tobytes()) for vector in vectors])
             db.execute("COMMIT")
         except BaseException:
-            db.execute("ROLLBACK")
+            if db.in_transaction:  # SQLite rolls back by itself on errors such as a full disk
+                db.execute("ROLLBACK")
             raise
 
 

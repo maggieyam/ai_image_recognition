@@ -5,14 +5,6 @@ called by name once known (#56, designed in #68), in headless Chrome.
 Mocked tests, no models needed:
 
     pytest tests/e2e -o python_files="*.py" -m "not real"
-
-E1 (real), with the app running at http://127.0.0.1:8000 (or E2E_URL):
-
-    python app.py
-    pytest tests/e2e/adding_known_people.py -m real
-
-E1 needs 4 photos of one person's face in data/e2e/known-faces/ (git-ignored),
-and skips without them.
 """
 import hashlib
 import json

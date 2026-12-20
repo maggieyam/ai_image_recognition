@@ -128,6 +128,18 @@ def test_if_qwen_leaves_out_a_known_name_the_plain_sentences_are_said_instead():
     assert {"feelings": "Anna looks happy. A man with a beard looks angry."} in events
 
 
+def test_a_known_name_inside_a_longer_word_doesnt_count_as_said():
+    al = {**ANNA, "name": "Al"}
+    events = speak(FakeQwen({**REPLY, "they_look": "Also, the man looks angry."}), characters=(al, MAN))
+    assert {"feelings": "Al looks happy. A man with a beard looks angry."} in events
+
+
+def test_a_known_name_with_a_possessive_counts_as_said():
+    they_look = "Anna's face looks happy, and the man looks angry."
+    events = speak(FakeQwen({**REPLY, "they_look": they_look}), characters=(ANNA, MAN))
+    assert {"feelings": they_look} in events
+
+
 def test_plain_sentences_call_a_known_character_by_name():
     events = speak(FakeQwen(REPLY, cut=0), characters=(ANNA,))  # Qwen was busy
     assert {"feelings": "Anna looks happy."} in events

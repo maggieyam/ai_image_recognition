@@ -37,10 +37,6 @@ class YuNet:
         # One detector for every request: its input size is set per picture.
         self.lock = threading.Lock()
 
-    def find_faces(self, image):
-        """The boxes [x1, y1, x2, y2] of the faces in a PIL image."""
-        return [face["box"] for face in self.find_faces_with_points(image)]
-
     def find_faces_with_points(self, image):
         """
         The faces in a PIL image: [{"box": [x1, y1, x2, y2], "points": [[x, y],

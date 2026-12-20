@@ -166,7 +166,7 @@ class Speak(Ability):
                 continue
             done.add(part)
             text = text.strip() or plain[part]
-            if part == "they_look" and any(name not in text for name in names):
+            if part == "they_look" and not all(_names(name, text) for name in names):
                 text = plain[part]  # Qwen left out someone's name: say it plainly, so every name shows
             if part == "they_look" and not characters:
                 text = ""  # nothing is said when no face was found
@@ -180,6 +180,11 @@ class Speak(Ability):
             if following and following[0] in STATUS and following[0] not in done:
                 yield {"status": STATUS[following[0]], "for": SECTIONS[following[0]]}
         workspace.post(said=said)
+
+
+def _names(name, text):
+    """Whether text says the name as a word of its own: "Al" isn't in "Also", but "Anna" is in "Anna's"."""
+    return re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) is not None
 
 
 def _parts(pieces):

@@ -9,11 +9,14 @@ left it on the workspace. What the eyes were looking at comes with the stimulus
 ("looking_at"): the web page says it's a picture the user showed; an eye on
 the world would say something else, and the prompt doesn't decide it.
 
-A character the brain knows (memory/semantic.py) is given to Qwen by name
-("Anna (happy)"), not by their caption, and Qwen is told which caption is them,
-so it can name them where it first mentions them: in what it saw. If what it
-saw, or how the characters look, leaves out a name, that part is said in plain
-sentences instead, so the name always shows. Anyone else keeps their caption.
+A character the brain knows (memory/semantic.py) is given to Qwen by name and
+by where their face is, in the words the description uses ("Anna, the woman on
+the left (happy)"), not by their caption: given their caption, Qwen couldn't
+tell which person in the description it was, and named no one, or the wrong
+one. Where they are is the only thing Speak reads from the picture: its width.
+If what it saw, or how the characters look, leaves out a name, that part is
+said in plain sentences instead, so the name always shows. Anyone else keeps
+their caption.
 
 One prompt covers all four parts, and the prompt keeps them apart. What made
 that work with Qwen 1.5B: two worked examples, the characters given as a
@@ -64,27 +67,56 @@ SCHEMA = {
     "properties": {part: {"type": "string"} for part in SECTIONS},
     "required": list(SECTIONS),
 }
+# With characters found, how they look is never left "": given a known name,
+# Qwen left it "" for 4 or 5 of 5 photos, in each wording of the prompt tried.
+SCHEMA_WITH_CHARACTERS = {
+    **SCHEMA, "properties": {**SCHEMA["properties"], "they_look": {"type": "string", "minLength": 1}}
+}
 # One part of the reply, once its closing quote has arrived.
 PART = re.compile(r'"(%s)"\s*:\s*"((?:[^"\\]|\\.)*)"' % "|".join(SECTIONS))
 # What the page shows where a part will appear, while Qwen writes it.
 STATUS = {"i_feel": "Letting it sink in…", "story_offer": "Thinking of a story…"}
 MAX_TOKENS = 300  # replies run to about 150 tokens
 GENRE_CHOICES = 3  # genres the page offers for the story
+# What a caption calls a person, the way descriptions do.
+PERSON = re.compile(r"\b(man|woman|boy|girl|child|baby|person)\b", re.IGNORECASE)
 
 
 def _facts(looking_at, description, characters, mood):
     """
     The facts Qwen puts into words. characters: [{"character": caption,
-    "name": ... (if known), "feeling": ...}, ...].
+    "name": ... (if known), "place": "on the left", "feeling": ...}, ...].
     """
-    who = "; ".join(f"{_called(c)} ({c['feeling']})" for c in characters) or "none found"
-    known = "; ".join(f"{c['name']} ({c['character']})" for c in characters if c.get("name"))
+    who = "; ".join(f"{_told(c)} ({c['feeling']})" for c in characters) or "none found"
     return (
         f"You were looking at: {looking_at}\nWhat your eyes saw: {description}\n"
-        f"Characters and how they look: {who}\n"
-        + (f"People you know: {known}\n" if known else "")
-        + f"How it made you feel: {mood}"
+        f"Characters and how they look: {who}\nHow it made you feel: {mood}"
     )
+
+
+def _told(character):
+    """
+    How Qwen is told of a character: someone known by name and where they are
+    ("Anna, the woman on the left"), anyone else by their caption.
+    """
+    if not character.get("name"):
+        return character["character"]
+    return f"{character['name']}, the {_person(character['character'])} {character['place']}"
+
+
+def _place(box, width):
+    """
+    Where a face's box [x1, y1, x2, y2] is across a picture `width` wide, as
+    descriptions say it: "on the left", "in the middle" or "on the right".
+    """
+    middle = (box[0] + box[2]) / 2 / width
+    return "on the left" if middle < 0.4 else "on the right" if middle > 0.6 else "in the middle"
+
+
+def _person(caption):
+    """What a caption calls the person: "a man sitting at a table" -> "man"; "person" if it doesn't say."""
+    found = PERSON.search(caption)
+    return found[1].lower() if found else "person"
 
 
 def _called(character):
@@ -100,14 +132,16 @@ def _listed(things):
 # Two worked examples, as (what the eyes saw, the characters, the brain's mood,
 # the reply); small models follow a demonstration far better than instructions
 # alone. In one the characters feel differently from the brain, and one of
-# them is someone the brain knows; in the other there are no characters.
+# them is someone the brain knows, told by where she is; in the other there
+# are no characters.
 EXAMPLES = [
     (
-        "A grey cat sits on a windowsill, looking out at the rain. A girl in a yellow coat stands beside it, "
-        "holding an umbrella, next to an old man in a hat.",
+        "A grey cat sits on a windowsill, looking out at the rain. The girl on the left is wearing a yellow coat "
+        "and holding an umbrella. An old man in a hat stands on the right.",
         [
-            {"character": "a close up of a girl in a yellow coat", "name": "Mia", "feeling": "happy"},
-            {"character": "an old man in a hat", "feeling": "sad"},
+            {"character": "a close up of a girl in a yellow coat", "name": "Mia", "feeling": "happy",
+             "place": "on the left"},
+            {"character": "an old man in a hat", "feeling": "sad", "place": "on the right"},
         ],
         "lonely",
         {
@@ -151,15 +185,16 @@ class Speak(Ability):
     except status lines.
     """
 
-    needs = ("voice", "looking_at", "description", "caption", "characters", "moods")
+    needs = ("voice", "image", "looking_at", "description", "caption", "characters", "moods")
     gives = ("said",)
 
     def run(self, workspace):
         moods = workspace["moods"]
         mood = moods[0][0]
-        # Someone the brain knows is called by name, the rest by their caption.
+        # Someone the brain knows is called by name, and told by where they are; the rest by their caption.
         characters = [
-            {"character": c["character"], "name": c.get("name"), "feeling": feeling(c["emotion"])}
+            {"character": c["character"], "name": c.get("name"), "feeling": feeling(c["emotion"]),
+             "place": _place(c["box"], workspace["image"].width)}
             for c in workspace["characters"]
         ]
         names = [c["name"] for c in characters if c["name"]]
@@ -181,7 +216,8 @@ class Speak(Ability):
             *_examples(workspace["looking_at"]),
             {"role": "user", "content": _facts(workspace["looking_at"], workspace["description"], characters, mood)},
         ]
-        reply = workspace["voice"].stream(messages, temperature=0, max_tokens=MAX_TOKENS, schema=SCHEMA)
+        schema = SCHEMA_WITH_CHARACTERS if characters else SCHEMA
+        reply = workspace["voice"].stream(messages, temperature=0, max_tokens=MAX_TOKENS, schema=schema)
         order, done, said = list(SECTIONS), set(), []
         # Qwen's parts, each as soon as it's complete, then plain ones for any it left out.
         for part, text in itertools.chain(_parts(reply), plain.items()):

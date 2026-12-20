@@ -1,5 +1,8 @@
 import json
 
+import pytest
+from PIL import Image
+
 from brain.imagination.story import GENRES
 from brain.language.speech import SCHEMA, Speak, _parts
 from brain.workspace import Workspace
@@ -32,12 +35,13 @@ DESCRIPTION = "A man with a beard takes a close-up selfie, smiling."
 CAPTION = "A close-up selfie of a man's face."
 MOODS = [("playful", 0.5), ("happy", 0.12)]
 MAN = {"character": "a man with a beard", "emotion": "Anger", "box": [1, 2, 3, 4]}
+PICTURE = Image.new("RGB", (90, 60))
 
 
 def speak(voice, characters=(MAN,)):
     """The events of everything said about a picture with these characters."""
     workspace = Workspace(
-        voice=voice, looking_at=LOOKING_AT, description=DESCRIPTION, caption=CAPTION,
+        voice=voice, image=PICTURE, looking_at=LOOKING_AT, description=DESCRIPTION, caption=CAPTION,
         characters=list(characters), moods=MOODS,
     )
     return list(Speak().run(workspace))
@@ -47,7 +51,7 @@ def test_everything_is_said_in_one_qwen_call_given_the_facts_on_the_workspace():
     qwen = FakeQwen(REPLY)
     speak(qwen)
     (call,) = qwen.calls
-    assert call["temperature"] == 0 and call["schema"] == SCHEMA
+    assert call["temperature"] == 0 and call["schema"]["required"] == SCHEMA["required"]
     facts = call["messages"][-1]["content"]
     assert all(fact in facts for fact in (LOOKING_AT, DESCRIPTION, "a man with a beard", "angry", "playful"))
 
@@ -109,24 +113,34 @@ def test_nothing_is_said_about_characters_when_there_are_none():
 ANNA = {"character": "a woman in a white dress", "name": "Anna", "emotion": "Happiness", "box": [5, 6, 7, 8]}
 
 
-def test_qwen_is_given_a_known_characters_name_instead_of_their_caption():
+def test_qwen_is_told_a_known_character_by_name_and_where_they_are_and_anyone_else_by_their_caption():
     qwen = FakeQwen(REPLY)
     speak(qwen, characters=(ANNA, MAN))
     facts = qwen.calls[0]["messages"][-1]["content"]
-    assert "Characters and how they look: Anna (happy); a man with a beard (angry)\n" in facts
+    assert "Characters and how they look: Anna, the woman on the left (happy); a man with a beard (angry)\n" in facts
 
 
-def test_qwen_is_told_which_character_a_known_name_belongs_to():
+@pytest.mark.parametrize("box, place", [
+    ([0, 0, 20, 10], "on the left"), ([35, 0, 55, 10], "in the middle"), ([70, 0, 90, 10], "on the right"),
+])
+def test_where_a_known_character_is_told_comes_from_where_their_face_is_across_the_picture(box, place):
     qwen = FakeQwen(REPLY)
-    speak(qwen, characters=(ANNA, MAN))
-    facts = qwen.calls[0]["messages"][-1]["content"]
-    assert "\nPeople you know: Anna (a woman in a white dress)\n" in facts  # the man isn't known
+    speak(qwen, characters=({**ANNA, "box": box},))
+    assert f"Anna, the woman {place} (happy)" in qwen.calls[0]["messages"][-1]["content"]
 
 
-def test_qwen_is_told_of_no_one_it_knows_when_no_one_is_known():
+def test_a_known_character_whose_caption_doesnt_say_who_they_are_is_told_as_a_person():
     qwen = FakeQwen(REPLY)
-    speak(qwen)
-    assert "People you know" not in qwen.calls[0]["messages"][-1]["content"]
+    speak(qwen, characters=({**ANNA, "character": "a close up of a smiling face"},))
+    assert "Anna, the person on the left (happy)" in qwen.calls[0]["messages"][-1]["content"]
+
+
+def test_how_the_characters_look_cant_be_left_empty_when_some_were_found_but_can_when_none_were():
+    found, none = FakeQwen(REPLY), FakeQwen(REPLY)
+    speak(found)
+    speak(none, characters=())
+    assert found.calls[0]["schema"]["properties"]["they_look"]["minLength"] == 1
+    assert none.calls[0]["schema"] == SCHEMA
 
 
 def test_what_was_seen_is_said_as_qwen_words_it_when_it_names_each_known_character():

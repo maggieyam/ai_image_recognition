@@ -3,7 +3,7 @@ Semantic memory: the people the app knows, each by name with a vector of
 their face from each photo it was taught with, never the photos. It's a
 SQLite file with two tables:
 
-    people   (id, name)
+    people   (id, full_name)
     vectors  (id, person_id, vector)   one row per face; 512 numbers as float64 bytes
 
 The same name, trimmed and ignoring upper and lower case, is the same person;
@@ -20,7 +20,7 @@ from pathlib import Path
 SEMANTIC = Path(__file__).resolve().parents[2] / "memory" / "semantic.db"
 
 _TABLES = """
-    CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, full_name TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS vectors (
         id INTEGER PRIMARY KEY,
         person_id INTEGER NOT NULL REFERENCES people (id),
@@ -52,10 +52,10 @@ def add_face_vectors(file, name, vectors):
             for statement in _TABLES.split(";")[:-1]:  # executescript would commit the open transaction
                 db.execute(statement)
             same = name.strip().casefold()
-            person = next((id_ for id_, kept in db.execute("SELECT id, name FROM people ORDER BY id")
+            person = next((id_ for id_, kept in db.execute("SELECT id, full_name FROM people ORDER BY id")
                            if kept.strip().casefold() == same), None)
             if person is None:
-                person = db.execute("INSERT INTO people (name) VALUES (?)", (name.strip(),)).lastrowid
+                person = db.execute("INSERT INTO people (full_name) VALUES (?)", (name.strip(),)).lastrowid
             db.executemany("INSERT INTO vectors (person_id, vector) VALUES (?, ?)",
                            [(person, array("d", (float(x) for x in vector)).tobytes()) for vector in vectors])
             db.execute("COMMIT")
@@ -68,7 +68,7 @@ def _people(db):
     """Everyone in the open database `db`; [] if its tables were never made."""
     if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'people'").fetchone() is None:
         return []  # an empty file, left by a crash before the first save finished
-    people = {id_: {"name": name, "vectors": []} for id_, name in db.execute("SELECT id, name FROM people ORDER BY id")}
+    people = {id_: {"name": name, "vectors": []} for id_, name in db.execute("SELECT id, full_name FROM people ORDER BY id")}
     for person_id, blob in db.execute("SELECT person_id, vector FROM vectors ORDER BY id"):
         vector = array("d")
         vector.frombytes(blob)

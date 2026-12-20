@@ -60,7 +60,7 @@ def _remove_people(names):
     with closing(sqlite3.connect(SEMANTIC)) as db, db:
         if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'people'").fetchone() is None:
             return
-        ids = [(id_,) for id_, name in db.execute("SELECT id, name FROM people")
+        ids = [(id_,) for id_, name in db.execute("SELECT id, full_name FROM people")
                if name.strip().casefold() in names]
         db.executemany("DELETE FROM vectors WHERE person_id = ?", ids)
         db.executemany("DELETE FROM people WHERE id = ?", ids)

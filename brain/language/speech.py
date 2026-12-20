@@ -9,18 +9,10 @@ left it on the workspace. What the eyes were looking at comes with the stimulus
 ("looking_at"): the web page says it's a picture the user showed; an eye on
 the world would say something else, and the prompt doesn't decide it.
 
-A character the brain knows (memory/semantic.py) is given to the language
-model (SmolLM3 by default) by name, with the person word from their caption
-and where their face is: "Anna, the woman on the left (happy)". Where they are
-is "on the left", "in the middle" or "on the right", from the middle of their
-face's box; the picture's width is the only thing Speak reads from the
-picture. They are told again in a block of the people it knows, each with who
-they are and how they look. This helps the model find them in the
-description: in one test on one photo, given only their caption, it named no
-one or the wrong person.
-If what it saw, or how the characters look, leaves out a name, that part is
-said in plain sentences instead, so the name always shows. Anyone else keeps
-their caption.
+Each known person goes to the language model by name, with the person word from
+their caption and where their face is, and again in a "People you know" block.
+If what it saw or how they look leaves out a name, that part is said plainly
+instead.
 
 One prompt covers all four parts, and the prompt keeps them apart. What made
 that work with Qwen 1.5B: two worked examples, the characters given as a

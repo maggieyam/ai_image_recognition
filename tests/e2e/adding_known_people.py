@@ -1,33 +1,18 @@
 """
-End-to-end tests for adding a known person (#55, tests designed in #63), and
-being called by name once known (#56, designed in #68), in headless Chrome at
-1280 px.
+End-to-end tests for adding a known person (#55, designed in #63) and being
+called by name once known (#56, designed in #68), in headless Chrome.
 
-- E1 uses the real page, server and models, and watches what the page asks to
-  say out loud (nothing comes out of the speaker).
-- E3, E4 and E5 mock the server with Playwright's routes, as in
-  pictures_to_story_ideas.py, and hold some replies back to see the page while
-  it waits. They need no models and no photos from data/.
-- E2 (the screens match the mockups in #55) is a manual check.
-
-Not part of the default `pytest` run (the file name doesn't start with
-"test_"). Run the mocked ones anywhere, as CI does on every PR push:
+Mocked tests, no models needed:
 
     pytest tests/e2e -o python_files="*.py" -m "not real"
 
-and E1 (marked real) on the Mac, with the app running:
+E1 (real), with the app running at http://127.0.0.1:8000 (or E2E_URL):
 
     python app.py
     pytest tests/e2e/adding_known_people.py -m real
 
-Needs `pip install playwright` (it uses the installed Google Chrome). E1 needs
-4 photos of one person's face, each with only them in it (from LFW, say), in
-data/e2e/known-faces/ (git-ignored: never put them in the repo), and skips
-without them. The photo with no face, the one with two faces and the copy are
-made in a temporary folder. E1 hides everyone in the app's semantic memory
-(memory/semantic.db), and the episode of the 4th photo, which it describes,
-in memory/episodes/, before it starts; after, it removes the ones it taught
-and the episode it saved, and puts back what the user had.
+E1 needs 4 photos of one person's face in data/e2e/known-faces/ (git-ignored),
+and skips without them.
 """
 import hashlib
 import json

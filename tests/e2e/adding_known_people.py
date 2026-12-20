@@ -24,16 +24,15 @@ Needs `pip install playwright` (it uses the installed Google Chrome). E1 needs
 data/e2e/known-faces/ (git-ignored: never put them in the repo), and skips
 without them. The photo with no face, the one with two faces and the copy are
 made in a temporary folder. E1 removes Anna and Ben from the app's semantic
-memory (memory/semantic.json) before it starts, and the ones it taught after;
+memory (memory/semantic.db) before it starts, and the ones it taught after;
 any the user already had are put back.
 """
-import json
-import os
-import tempfile
+import sqlite3
+from contextlib import closing
 
 import pytest
 
-from brain.memory.semantic import SEMANTIC, known_people
+from brain.memory.semantic import SEMANTIC, add_face_vectors, known_people
 from pictures_to_story_ideas import (  # noqa: F401  (page and heard are fixtures)
     REPO, VIEWPORT, FakeServer, choose, copies, drop, heard, made_picture, page, paste,
 )
@@ -54,16 +53,17 @@ def real(test):
 
 # ---- The real app's semantic memory ----
 
-def _write_people(people, existed):
-    """Write semantic memory as the app does: a temporary file renamed over it. None left if there was none."""
-    if not people and not existed:
-        SEMANTIC.unlink(missing_ok=True)
+def _remove_people(names):
+    """Remove everyone called one of `names` (casefolded) from the app's semantic memory, in one transaction."""
+    if not SEMANTIC.exists():
         return
-    SEMANTIC.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(dir=SEMANTIC.parent, suffix=".tmp")
-    with os.fdopen(fd, "w") as out:
-        json.dump({"people": people}, out)
-    os.replace(temporary, SEMANTIC)
+    with closing(sqlite3.connect(SEMANTIC)) as db, db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'people'").fetchone() is None:
+            return
+        ids = [(id_,) for id_, name in db.execute("SELECT id, name FROM people")
+               if name.strip().casefold() in names]
+        db.executemany("DELETE FROM vectors WHERE person_id = ?", ids)
+        db.executemany("DELETE FROM people WHERE id = ?", ids)
 
 
 @pytest.fixture
@@ -71,27 +71,29 @@ def forget_people():
     """
     forget_people(names): the real app knows no one by these names while the
     test runs. After it, the ones it taught are removed, and any the user had
-    are put back. Other people are never touched.
+    are put back. Other people are never touched. If there was no semantic
+    memory before and no one is left in it, none is left after.
     """
     existed, kept, names = SEMANTIC.exists(), [], set()
 
-    def same(person):
-        return person["name"].strip().casefold() in names
-
     def forget(*forgotten):
         names.update(name.casefold() for name in forgotten)
-        people = known_people(SEMANTIC)
-        kept.extend(p for p in people if same(p))
-        _write_people([p for p in people if not same(p)], existed)
+        kept.extend(p for p in known_people(SEMANTIC) if p["name"].strip().casefold() in names)
+        _remove_people(names)
 
     yield forget
-    _write_people([p for p in known_people(SEMANTIC) if not same(p)] + kept, existed)
+    _remove_people(names)
+    for person in kept:
+        add_face_vectors(SEMANTIC, person["name"], person["vectors"])
+    if not existed and not known_people(SEMANTIC):
+        SEMANTIC.unlink(missing_ok=True)
 
 
 def memory_files():
-    """Every file in the app's memory/ but semantic memory itself."""
+    """Every file in the app's memory/ but semantic memory itself and SQLite's own files beside it."""
     folder = SEMANTIC.parent
-    return sorted(p for p in folder.rglob("*") if p.is_file() and p != SEMANTIC) if folder.is_dir() else []
+    return sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.startswith(SEMANTIC.name)) \
+        if folder.is_dir() else []
 
 
 def vectors_of(name):

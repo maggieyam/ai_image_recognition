@@ -8,6 +8,7 @@ from PIL import Image
 from brain.ability import Ability
 from brain.affect.mood import MOODS
 from brain.brain import Brain, build_abilities
+from brain.memory.semantic import known_people
 from brain.networks.qwen import SharedQwen
 
 
@@ -281,28 +282,27 @@ def photo(faces, shade=0):
 
 
 def test_only_photos_with_exactly_one_face_are_taught_and_each_photo_says_why_not(tmp_path):
-    memory = tmp_path / "semantic.json"
+    memory = tmp_path / "semantic.db"
     photos = [photo(1, 10), photo(0), photo(1, 20), photo(2), None, photo(1, 30)]  # None: a file the eye can't read
     results = brain_that_remembers(memory).remember_person("Anna", photos)
     assert results == [
         {"used": True}, {"used": False, "why": "No face found"}, {"used": True},
         {"used": False, "why": "More than one face"}, {"used": False, "why": "No face found"}, {"used": True},
     ]
-    assert json.loads(memory.read_text()) == {
-        "people": [{"name": "Anna", "vectors": [[0.1, 0.001], [0.2, 0.001], [0.3, 0.001]]}]}
+    assert known_people(memory) == [{"name": "Anna", "vectors": [[0.1, 0.001], [0.2, 0.001], [0.3, 0.001]]}]
 
 
 def test_with_no_photo_it_can_use_nothing_is_remembered(tmp_path):
-    memory = tmp_path / "semantic.json"
+    memory = tmp_path / "semantic.db"
     results = brain_that_remembers(memory).remember_person("Ben", [photo(0), photo(3)])
     assert [r["used"] for r in results] == [False, False]
     assert not memory.exists()
 
 
 def test_teaching_the_same_person_again_adds_to_them(tmp_path):
-    memory = tmp_path / "semantic.json"
+    memory = tmp_path / "semantic.db"
     brain = brain_that_remembers(memory)
     brain.remember_person("Anna", [photo(1, 10), photo(1, 20), photo(1, 30)])
     brain.remember_person("anna", [photo(1, 40)])
-    (anna,) = json.loads(memory.read_text())["people"]
+    (anna,) = known_people(memory)
     assert anna["name"] == "Anna" and len(anna["vectors"]) == 4

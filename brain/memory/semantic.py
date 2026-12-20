@@ -1,60 +1,76 @@
 """
 Semantic memory: the people the app knows, each by name with a vector of
-their face from each photo it was taught with, never the photos:
+their face from each photo it was taught with, never the photos. It's a
+SQLite file with two tables:
 
-    {"people": [{"name": "Anna", "vectors": [[512 numbers], ...]}]}
+    people   (id, name)
+    vectors  (id, person_id, vector)   one row per face; 512 numbers as float64 bytes
 
 The same name, trimmed and ignoring upper and lower case, is the same person;
 the first spelling is kept. The file is read fresh each time, so a restart
-changes nothing, and it stays on disk until deleted by hand.
+changes nothing, and it stays on disk until deleted by hand. Each change is
+one transaction: a crash or a power cut leaves it saved whole or not at all.
 """
-import json
-import os
-import tempfile
-import threading
+import sqlite3
+from array import array
+from contextlib import closing
 from pathlib import Path
 
 # Where the app keeps what it knows: in memory/ at the repo root, which is never committed.
-SEMANTIC = Path(__file__).resolve().parents[2] / "memory" / "semantic.json"
-# Held from reading the file to writing it back, so two teachings at once can't lose either's vectors.
-_LOCK = threading.Lock()
+SEMANTIC = Path(__file__).resolve().parents[2] / "memory" / "semantic.db"
+
+_TABLES = """
+    CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS vectors (
+        id INTEGER PRIMARY KEY,
+        person_id INTEGER NOT NULL REFERENCES people (id),
+        vector BLOB NOT NULL
+    );"""
 
 
 def known_people(file):
     """
-    The people kept in `file`, [] if there's no such file. Raises if it can't
-    be read, so it's never written over and no one in it is lost.
+    The people kept in `file`, as [{"name", "vectors"}] in the order they were
+    first taught, [] if there's no such file or nothing was ever saved in it.
+    Raises sqlite3.DatabaseError if it can't be read, so it's never written
+    over and no one in it is lost.
     """
-    try:
-        return json.loads(Path(file).read_text())["people"]
-    except FileNotFoundError:
-        return []
+    if not Path(file).exists():
+        return []  # connecting would make the file
+    with closing(sqlite3.connect(file)) as db:
+        return _people(db)
 
 
 def add_face_vectors(file, name, vectors):
     """Add face `vectors` to the person called `name` in `file`, who is new if no one has that name."""
-    with _LOCK:
-        people = known_people(file)
-        same = name.strip().casefold()
-        person = next((p for p in people if p["name"].strip().casefold() == same), None)
-        if person is None:
-            person = {"name": name.strip(), "vectors": []}
-            people.append(person)
-        person["vectors"] += [[float(x) for x in vector] for vector in vectors]
-        _write(Path(file), {"people": people})
+    Path(file).parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(file, isolation_level=None)) as db:
+        # IMMEDIATE takes the write lock before reading, so two teachings at
+        # once can't both add the same new person, or lose either's vectors.
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            for statement in _TABLES.split(";")[:-1]:  # executescript would commit the open transaction
+                db.execute(statement)
+            same = name.strip().casefold()
+            person = next((id_ for id_, kept in db.execute("SELECT id, name FROM people ORDER BY id")
+                           if kept.strip().casefold() == same), None)
+            if person is None:
+                person = db.execute("INSERT INTO people (name) VALUES (?)", (name.strip(),)).lastrowid
+            db.executemany("INSERT INTO vectors (person_id, vector) VALUES (?, ?)",
+                           [(person, array("d", (float(x) for x in vector)).tobytes()) for vector in vectors])
+            db.execute("COMMIT")
+        except BaseException:
+            db.execute("ROLLBACK")
+            raise
 
 
-def _write(file, memory):
-    """
-    Write to a temporary file of its own, then rename it over `file`: a crash,
-    or two writes at once, never leaves half a file.
-    """
-    file.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(dir=file.parent, suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as out:
-            json.dump(memory, out)
-        os.replace(temporary, file)
-    except BaseException:
-        os.unlink(temporary)
-        raise
+def _people(db):
+    """Everyone in the open database `db`; [] if its tables were never made."""
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'people'").fetchone() is None:
+        return []  # an empty file, left by a crash before the first save finished
+    people = {id_: {"name": name, "vectors": []} for id_, name in db.execute("SELECT id, name FROM people ORDER BY id")}
+    for person_id, blob in db.execute("SELECT person_id, vector FROM vectors ORDER BY id"):
+        vector = array("d")
+        vector.frombytes(blob)
+        people[person_id]["vectors"].append(vector.tolist())
+    return list(people.values())

@@ -10,8 +10,10 @@ left it on the workspace. What the eyes were looking at comes with the stimulus
 the world would say something else, and the prompt doesn't decide it.
 
 A character the brain knows (memory/semantic.py) is given to Qwen by name
-("Anna (happy)"), not by their caption. If how the characters look leaves out
-a name, it's said in plain sentences instead, so the name always shows.
+("Anna (happy)"), not by their caption, and Qwen is told which caption is them,
+so it can name them where it first mentions them: in what it saw. If what it
+saw, or how the characters look, leaves out a name, that part is said in plain
+sentences instead, so the name always shows. Anyone else keeps their caption.
 
 One prompt covers all four parts, and the prompt keeps them apart. What made
 that work with Qwen 1.5B: two worked examples, the characters given as a
@@ -42,10 +44,11 @@ from brain.perception.faces import feeling
 
 SYSTEM = (
     "You tell the user, in the first person, what you just saw and how you feel about it. You get what you "
-    "were looking at, what your eyes saw, the main characters you saw with how each one looks, and how it made "
-    "you feel. "
+    "were looking at, what your eyes saw, the main characters you saw with how each one looks, the people you "
+    "know among them, and how it made you feel. "
     "Reply in JSON with four parts, each one or two short sentences, in English:\n"
-    '"saw": what you saw, starting with "I saw". Only what your eyes saw.\n'
+    '"saw": what you saw, starting with "I saw". Only what your eyes saw, but call each person you know by '
+    "their name. Never give anyone else a name.\n"
     '"they_look": if characters are listed, say how each one looks, using exactly the feeling given for them. '
     'You only see their faces, so say "looks happy", never "feels happy" or "is happy". '
     'Only if it says "none found", leave it "".\n'
@@ -70,28 +73,47 @@ GENRE_CHOICES = 3  # genres the page offers for the story
 
 
 def _facts(looking_at, description, characters, mood):
-    """The facts Qwen puts into words. characters: [{"character": ..., "feeling": ...}, ...]."""
-    who = "; ".join(f"{c['character']} ({c['feeling']})" for c in characters) or "none found"
+    """
+    The facts Qwen puts into words. characters: [{"character": caption,
+    "name": ... (if known), "feeling": ...}, ...].
+    """
+    who = "; ".join(f"{_called(c)} ({c['feeling']})" for c in characters) or "none found"
+    known = "; ".join(f"{c['name']} ({c['character']})" for c in characters if c.get("name"))
     return (
         f"You were looking at: {looking_at}\nWhat your eyes saw: {description}\n"
-        f"Characters and how they look: {who}\nHow it made you feel: {mood}"
+        f"Characters and how they look: {who}\n"
+        + (f"People you know: {known}\n" if known else "")
+        + f"How it made you feel: {mood}"
     )
+
+
+def _called(character):
+    """What a character is called: their name if the brain knows them, else their caption."""
+    return character.get("name") or character["character"]
+
+
+def _listed(things):
+    """"a", "a and b", "a, b and c"."""
+    return " and ".join(filter(None, [", ".join(things[:-1]), things[-1]]))
 
 
 # Two worked examples, as (what the eyes saw, the characters, the brain's mood,
 # the reply); small models follow a demonstration far better than instructions
-# alone. In one a character feels differently from the brain; in the other
-# there are no characters.
+# alone. In one the characters feel differently from the brain, and one of
+# them is someone the brain knows; in the other there are no characters.
 EXAMPLES = [
     (
         "A grey cat sits on a windowsill, looking out at the rain. A girl in a yellow coat stands beside it, "
-        "holding an umbrella.",
-        [{"character": "a close up of a girl in a yellow coat", "feeling": "happy"}],
+        "holding an umbrella, next to an old man in a hat.",
+        [
+            {"character": "a close up of a girl in a yellow coat", "name": "Mia", "feeling": "happy"},
+            {"character": "an old man in a hat", "feeling": "sad"},
+        ],
         "lonely",
         {
-            "saw": "I saw a grey cat on a windowsill looking out at the rain, and a girl in a yellow coat "
-            "beside it with an umbrella.",
-            "they_look": "The girl in the yellow coat looks happy.",
+            "saw": "I saw a grey cat on a windowsill looking out at the rain, and Mia in a yellow coat "
+            "beside it with an umbrella, next to an old man in a hat.",
+            "they_look": "Mia looks happy, and the old man looks sad.",
             "i_feel": "It makes me feel lonely, with the rain outside and the cat just watching it.",
             "story_offer": "I'd love to write you a story about this. Which genre would you like?",
         },
@@ -137,14 +159,15 @@ class Speak(Ability):
         mood = moods[0][0]
         # Someone the brain knows is called by name, the rest by their caption.
         characters = [
-            {"character": c.get("name") or c["character"], "feeling": feeling(c["emotion"])}
+            {"character": c["character"], "name": c.get("name"), "feeling": feeling(c["emotion"])}
             for c in workspace["characters"]
         ]
-        names = [c["name"] for c in workspace["characters"] if c.get("name")]
-        # What's said in place of a part Qwen leaves out.
+        names = [c["name"] for c in characters if c["name"]]
+        # What's said in place of a part Qwen leaves out. Seeing someone known names them first.
         plain = {
-            "saw": f"I saw {lower_first(workspace['caption'])}",
-            "they_look": " ".join(f"{upper_first(c['character'])} looks {c['feeling']}." for c in characters),
+            "saw": f"I saw {_listed([_called(c) for c in characters])}." if names
+            else f"I saw {lower_first(workspace['caption'])}",
+            "they_look": " ".join(f"{upper_first(_called(c))} looks {c['feeling']}." for c in characters),
             "i_feel": f"It makes me feel {mood}.",
             "story_offer": "I'd like to write you a story about it. Which genre would you like?",
         }
@@ -166,7 +189,7 @@ class Speak(Ability):
                 continue
             done.add(part)
             text = text.strip() or plain[part]
-            if part == "they_look" and not all(_names(name, text) for name in names):
+            if part in ("saw", "they_look") and not all(_names(name, text) for name in names):
                 text = plain[part]  # Qwen left out someone's name: say it plainly, so every name shows
             if part == "they_look" and not characters:
                 text = ""  # nothing is said when no face was found

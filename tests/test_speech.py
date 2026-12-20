@@ -113,7 +113,31 @@ def test_qwen_is_given_a_known_characters_name_instead_of_their_caption():
     qwen = FakeQwen(REPLY)
     speak(qwen, characters=(ANNA, MAN))
     facts = qwen.calls[0]["messages"][-1]["content"]
-    assert "Anna (happy); a man with a beard (angry)" in facts and "white dress" not in facts
+    assert "Characters and how they look: Anna (happy); a man with a beard (angry)\n" in facts
+
+
+def test_qwen_is_told_which_character_a_known_name_belongs_to():
+    qwen = FakeQwen(REPLY)
+    speak(qwen, characters=(ANNA, MAN))
+    facts = qwen.calls[0]["messages"][-1]["content"]
+    assert "\nPeople you know: Anna (a woman in a white dress)\n" in facts  # the man isn't known
+
+
+def test_qwen_is_told_of_no_one_it_knows_when_no_one_is_known():
+    qwen = FakeQwen(REPLY)
+    speak(qwen)
+    assert "People you know" not in qwen.calls[0]["messages"][-1]["content"]
+
+
+def test_what_was_seen_is_said_as_qwen_words_it_when_it_names_each_known_character():
+    saw = "I saw Anna in a white dress, and a man with a beard taking a selfie."
+    events = speak(FakeQwen({**REPLY, "saw": saw}), characters=(ANNA, MAN))
+    assert events[0] == {"saw": saw}
+
+
+def test_if_what_was_seen_leaves_out_a_known_name_a_plain_sentence_naming_them_is_said_instead():
+    events = speak(FakeQwen({**REPLY, "saw": "I saw a woman and a man taking a selfie."}), characters=(ANNA, MAN))
+    assert events[0] == {"saw": "I saw Anna and a man with a beard."}
 
 
 def test_how_a_known_character_looks_is_said_as_qwen_words_it_when_it_names_them():
@@ -141,5 +165,6 @@ def test_a_known_name_with_a_possessive_counts_as_said():
 
 
 def test_plain_sentences_call_a_known_character_by_name():
-    events = speak(FakeQwen(REPLY, cut=0), characters=(ANNA,))  # Qwen was busy
-    assert {"feelings": "Anna looks happy."} in events
+    events = speak(FakeQwen(REPLY, cut=0), characters=(ANNA, MAN))  # Qwen was busy
+    assert {"saw": "I saw Anna and a man with a beard."} in events
+    assert {"feelings": "Anna looks happy. A man with a beard looks angry."} in events

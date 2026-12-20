@@ -12,14 +12,17 @@ What the brain says goes to whoever is listening as words. Given a mouth
 
 It can also be taught a person, by name and photos of their face, which it
 keeps in semantic memory (memory/semantic.py). That isn't an ability: no
-picture is perceived, and no episode is kept.
+picture is perceived, and no episode is kept. A main character whose face
+matches someone it was taught is then called by their name.
 """
+import logging
+
 from brain.affect.mood import MOODS, Mood
 from brain.ability import check_wiring, run
 from brain.imagination.story import GENRES, MAX_IDEAS, StoryWriter
 from brain.language.speech import Speak
 from brain.memory.remember import EPISODES, Remember, recall
-from brain.memory.semantic import SEMANTIC, add_face_vectors
+from brain.memory.semantic import SEMANTIC, add_face_vectors, fingerprint
 from brain.networks import voices
 from brain.networks.auraface import AuraFace
 from brain.networks.clip import Clip
@@ -39,6 +42,9 @@ __all__ = ["Brain", "Busy", "GENRES", "MAX_IDEAS", "MOODS"]
 # ("a picture the user showed you"), which only whoever passes it in can know,
 # and the picture's id, which its episode is remembered under.
 STIMULUS = ("image", "looking_at", "picture_id")
+# What the brain adds to the workspace itself: this stimulus's turn at Qwen,
+# and semantic memory's fingerprint, which its episode is remembered with.
+FROM_THE_BRAIN = ("voice", "semantic")
 STORY_WAIT = 30  # seconds a story waits for Qwen before Busy
 # Seconds what the brain says about a stimulus waits for Qwen (busy writing a
 # story) before it's said in plain sentences instead; perceiving never fails
@@ -48,20 +54,20 @@ SPEECH_WAIT = 5
 NO_FACE, MORE_THAN_ONE_FACE = "No face found", "More than one face"
 
 
-def build_abilities(florence, clip, yunet, face_emotion, episodes):
+def build_abilities(florence, clip, yunet, scrfd, auraface, face_emotion, semantic, episodes):
     """
-    What the brain makes of a stimulus, in order: it perceives and feels, then
-    speaks, then remembers it in the `episodes` folder.
+    What the brain makes of a stimulus, in order: it perceives and feels,
+    naming the people it knows from the `semantic` memory file, then speaks,
+    then remembers it in the `episodes` folder.
     """
     abilities = [
         Sight(florence),
         Mood(clip),
-        ReadFaces(yunet, florence, face_emotion),
+        ReadFaces(yunet, scrfd, florence, face_emotion, auraface, semantic),
         Speak(),
         Remember(episodes),
     ]
-    # "voice" is this stimulus's turn at Qwen, which the brain adds itself.
-    check_wiring(abilities, STIMULUS + ("voice",))
+    check_wiring(abilities, STIMULUS + FROM_THE_BRAIN)
     return abilities
 
 
@@ -84,7 +90,9 @@ class Brain:
         self.episodes = EPISODES
         self.yunet, self.scrfd, self.auraface = YuNet(), Scrfd(), AuraFace()
         self.semantic = SEMANTIC
-        self.abilities = build_abilities(florence, clip, self.yunet, FaceEmotion(), self.episodes)
+        self.abilities = build_abilities(
+            florence, clip, self.yunet, self.scrfd, self.auraface, FaceEmotion(), self.semantic, self.episodes
+        )
         # A brain with no mouth has no use for a voice, so none is loaded.
         # (The voice box makes sound; the workspace's "voice" is a turn at Qwen.)
         self.mouth = mouth
@@ -98,16 +106,22 @@ class Brain:
         as the events its abilities yield (ability.py), each as soon as it's
         ready. Without a picture_id, nothing is remembered.
 
-        A picture whose episode has a reply isn't perceived again: its
-        description (story ideas start from it) and its reply are sent at once,
-        and no ability runs.
+        A picture whose episode has a reply, made while semantic memory was as
+        it is now, isn't perceived again: its description (story ideas start
+        from it) and its reply are sent at once, and no ability runs. Once
+        someone is taught, a picture of them is described again, naming them.
         """
+        try:
+            known = fingerprint(self.semantic)
+        except Exception:
+            logging.exception("reading semantic memory failed")
+            known = None  # so no saved reply is reused
         episode = recall(self.episodes, stimulus["picture_id"]) if "picture_id" in stimulus else None
-        if episode and "reply" in episode:
+        if episode and "reply" in episode and known is not None and episode.get("semantic") == known:
             yield {"description": episode["description"]}
             yield from episode["reply"]
             return
-        workspace = Workspace(voice=self.qwen.in_passing(SPEECH_WAIT), **stimulus)
+        workspace = Workspace(voice=self.qwen.in_passing(SPEECH_WAIT), semantic=known, **stimulus)
         yield from run(self.abilities, workspace)
 
     def say_aloud(self, text):

@@ -8,7 +8,7 @@ from PIL import Image
 from brain.ability import Ability
 from brain.affect.mood import MOODS
 from brain.brain import Brain, build_abilities
-from brain.memory.semantic import known_people
+from brain.memory.semantic import add_face_vectors, fingerprint, known_people
 from brain.networks.qwen import SharedQwen
 
 
@@ -19,16 +19,22 @@ class FakeFlorence:
     def caption(self, image):
         return "A man with a beard."
 
-    def find_faces(self, image):
-        return []
 
+class FakeFaceFinder:
+    """Finds faces with these boxes, each with its 5 points."""
 
-class FakeYuNet:
     def __init__(self, boxes):
         self.boxes = boxes
 
-    def find_faces(self, image):
-        return self.boxes
+    def find_faces_with_points(self, image):
+        return [{"box": b, "points": [[b[0] + 1, b[1] + 1]] * 5} for b in self.boxes]
+
+
+class SameVectorAuraFace:
+    """Every face's vector is the same."""
+
+    def vector(self, image, points):
+        return [0.6, 0.8]
 
 
 class FakeEmotions:
@@ -60,15 +66,20 @@ class FakeQwen:
         yield from (reply[i:i + 9] for i in range(0, len(reply), 9))
 
 
-def brain_with(faces, episodes, qwen=None):
+def brain_with(faces, episodes, qwen=None, semantic=None):
     """
-    A Brain with fake networks; `faces` are the face boxes YuNet finds, and
-    `episodes` the folder it remembers pictures in.
+    A Brain with fake networks; `faces` are the face boxes YuNet finds,
+    `episodes` the folder it remembers pictures in, and `semantic` its semantic
+    memory file (by default, one beside the episodes that no one was taught in).
     """
     brain = Brain.__new__(Brain)
     brain.clip, brain.qwen = FakeClip(), qwen or SharedQwen(FakeQwen())
     brain.episodes = episodes
-    brain.abilities = build_abilities(FakeFlorence(), brain.clip, FakeYuNet(faces), FakeEmotions(), episodes)
+    brain.semantic = semantic or episodes.parent / f"{episodes.name}-semantic.db"
+    brain.abilities = build_abilities(
+        FakeFlorence(), brain.clip, FakeFaceFinder(faces), FakeFaceFinder([]), SameVectorAuraFace(), FakeEmotions(),
+        brain.semantic, episodes,
+    )
     brain.mouth = brain.voicebox = None
     return brain
 
@@ -110,9 +121,10 @@ def test_each_picture_described_leaves_its_episode_under_its_id_by_the_time_the_
     episode = json.loads((tmp_path / f"{PICTURE_ID}.json").read_text())
     assert episode == {
         "description": "The image shows a man with a beard. He is smiling.",
-        "characters": [{"caption": "a man with a beard", "feeling": "happy"}],
+        "characters": [{"caption": "a man with a beard", "feeling": "happy", "vector": [0.6, 0.8]}],
         "moods": next(e["moods"] for e in events if "moods" in e),  # the top moods, as the page got them
         "reply": episode["reply"],  # checked below
+        "semantic": fingerprint(brain.semantic),
     }
     assert episode["moods"][0]["mood"] == "playful" and len(episode["moods"]) == 3
 
@@ -140,11 +152,11 @@ class Unusable:
         raise AssertionError(f"used {name}")
 
 
-def brain_that_cant_describe(episodes):
+def brain_that_cant_describe(episodes, semantic):
     """A Brain whose abilities and Qwen all refuse to run."""
     brain = Brain.__new__(Brain)
     brain.clip, brain.qwen = Unusable(), Unusable()
-    brain.episodes = episodes
+    brain.episodes, brain.semantic = episodes, semantic
     brain.abilities = [Refuses()]
     brain.mouth = brain.voicebox = None
     return brain
@@ -163,10 +175,60 @@ SAVED_EPISODE = {
 
 
 def test_a_picture_with_an_episode_gets_the_same_reply_without_running_any_ability(tmp_path):
-    (tmp_path / f"{PICTURE_ID}.json").write_text(json.dumps(SAVED_EPISODE))
-    events = list(brain_that_cant_describe(tmp_path).perceive(
+    semantic = tmp_path / "semantic.db"
+    add_face_vectors(semantic, "Anna", [[0.0, 1.0]])
+    episodes = tmp_path / "episodes"
+    episodes.mkdir()
+    (episodes / f"{PICTURE_ID}.json").write_text(json.dumps({**SAVED_EPISODE, "semantic": fingerprint(semantic)}))
+    events = list(brain_that_cant_describe(episodes, semantic).perceive(
         image=Image.new("RGB", (500, 500)), looking_at="a picture", picture_id=PICTURE_ID))
     assert events == [{"description": SAVED_EPISODE["description"]}, *SAVED_EPISODE["reply"]]
+
+
+def describe_saved(tmp_path, saved, semantic):
+    """The events of a picture described whose episode was `saved` (a dict), and its episode after."""
+    episodes = tmp_path / "episodes"
+    episodes.mkdir()
+    (episodes / f"{PICTURE_ID}.json").write_text(json.dumps(saved))
+    brain = brain_with(faces=[[100, 100, 300, 400]], episodes=episodes, semantic=semantic)
+    events = list(brain.perceive(image=Image.new("RGB", (500, 500)), looking_at="a picture", picture_id=PICTURE_ID))
+    return events, json.loads((episodes / f"{PICTURE_ID}.json").read_text())
+
+
+@pytest.mark.parametrize("saved_fingerprint", ["taught since", "saved before fingerprints"])
+def test_a_saved_reply_isnt_reused_unless_semantic_memory_is_as_it_was_then(tmp_path, saved_fingerprint):
+    semantic = tmp_path / "semantic.db"
+    saved = dict(SAVED_EPISODE)
+    if saved_fingerprint == "taught since":
+        saved["semantic"] = fingerprint(semantic)  # when no one was known
+        add_face_vectors(semantic, "Ben", [[1.0, 0.0]])
+    events, episode = describe_saved(tmp_path, saved, semantic)
+    assert kinds(events)[:3] == ["caption", "status for feelings", "characters"]  # described again
+    assert episode["semantic"] == fingerprint(semantic)
+
+
+def test_when_semantic_memory_cant_be_read_its_logged_and_no_saved_reply_is_reused(tmp_path, caplog):
+    semantic = tmp_path / "semantic.db"
+    semantic.write_bytes(b"not a database, and long enough to have a header....")
+    with caplog.at_level(logging.ERROR):
+        events, episode = describe_saved(tmp_path, {**SAVED_EPISODE, "semantic": None}, semantic)
+    assert kinds(events)[:3] == ["caption", "status for feelings", "characters"]  # described again
+    assert episode["semantic"] is None and "semantic memory" in caplog.text
+
+
+def test_a_main_character_is_called_by_name_once_the_brain_knows_them_even_if_described_before(tmp_path):
+    semantic, picture = tmp_path / "semantic.db", Image.new("RGB", (500, 500))
+    brain = brain_with(faces=[[100, 100, 300, 400]], episodes=tmp_path / "episodes", semantic=semantic)
+    before = list(brain.perceive(image=picture, looking_at="a picture", picture_id=PICTURE_ID))
+    assert {"feelings": "He looks happy."} in before and not any("Anna" in json.dumps(e) for e in before)
+
+    add_face_vectors(semantic, "Anna", [[0.8, 0.6]])  # similarity 0.96 to the face's vector
+    after = list(brain.perceive(image=picture, looking_at="a picture", picture_id=PICTURE_ID))
+    assert {"feelings": "Anna looks happy."} in after  # Qwen left her name out, so the plain sentence
+    assert next(e["characters"] for e in after if "characters" in e)[0]["name"] == "Anna"
+    episode = json.loads((tmp_path / "episodes" / f"{PICTURE_ID}.json").read_text())
+    assert episode["characters"] == [{"caption": "a man with a beard", "feeling": "happy", "vector": [0.6, 0.8],
+                                      "name": "Anna"}]
 
 
 EPISODE_WITHOUT_A_REPLY = json.dumps({

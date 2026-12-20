@@ -9,6 +9,10 @@ left it on the workspace. What the eyes were looking at comes with the stimulus
 ("looking_at"): the web page says it's a picture the user showed; an eye on
 the world would say something else, and the prompt doesn't decide it.
 
+A character the brain knows (memory/semantic.py) is given to Qwen by name
+("Anna (happy)"), not by their caption. If how the characters look leaves out
+a name, it's said in plain sentences instead, so the name always shows.
+
 One prompt covers all four parts, and the prompt keeps them apart. What made
 that work with Qwen 1.5B: two worked examples, the characters given as a
 plain line, and a firm rule for their feelings. On 16 OASIS photos it then
@@ -131,9 +135,12 @@ class Speak(Ability):
     def run(self, workspace):
         moods = workspace["moods"]
         mood = moods[0][0]
+        # Someone the brain knows is called by name, the rest by their caption.
         characters = [
-            {"character": c["character"], "feeling": feeling(c["emotion"])} for c in workspace["characters"]
+            {"character": c.get("name") or c["character"], "feeling": feeling(c["emotion"])}
+            for c in workspace["characters"]
         ]
+        names = [c["name"] for c in workspace["characters"] if c.get("name")]
         # What's said in place of a part Qwen leaves out.
         plain = {
             "saw": f"I saw {lower_first(workspace['caption'])}",
@@ -159,6 +166,8 @@ class Speak(Ability):
                 continue
             done.add(part)
             text = text.strip() or plain[part]
+            if part == "they_look" and any(name not in text for name in names):
+                text = plain[part]  # Qwen left out someone's name: say it plainly, so every name shows
             if part == "they_look" and not characters:
                 text = ""  # nothing is said when no face was found
             if text:

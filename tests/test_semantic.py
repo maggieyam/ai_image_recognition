@@ -1,9 +1,11 @@
+import math
 import sqlite3
 import threading
+from contextlib import closing
 
 import pytest
 
-from brain.memory.semantic import add_face_vectors, known_people
+from brain.memory.semantic import add_face_vectors, fingerprint, known_people, names_for
 
 ANNA = [[0.6, 0.8], [0.8, 0.6], [1.0, 0.0]]
 
@@ -104,3 +106,65 @@ def test_two_teachings_of_a_new_person_at_once_make_one_person_with_both_vectors
         t.join()
     (anna,) = known_people(memory)
     assert sorted(v[0] for v in anna["vectors"]) == [float(i) for i in range(8)]
+
+
+def at(degrees):
+    """A face vector of length 1 at this angle: two faces' similarity is the cosine of the angle between them."""
+    return [math.cos(math.radians(degrees)), math.sin(math.radians(degrees))]
+
+
+def test_a_face_similar_enough_to_any_of_a_persons_vectors_gets_their_name(tmp_path):
+    memory = tmp_path / "semantic.db"
+    add_face_vectors(memory, "Anna", [at(0), at(180)])
+    assert names_for(memory, [at(111)]) == ["Anna"]  # 69° from her second vector: cos 69° = 0.358
+    assert names_for(memory, [at(-69)]) == ["Anna"]  # 69° from her first
+    assert names_for(memory, [at(110)]) == [None]  # 70°: cos 70° = 0.342, short of 0.35
+
+
+def test_a_face_like_several_people_is_the_most_similar_one(tmp_path):
+    memory = tmp_path / "semantic.db"
+    add_face_vectors(memory, "Anna", [at(0)])
+    add_face_vectors(memory, "Ben", [at(40)])
+    assert names_for(memory, [at(25), at(15)]) == ["Ben", "Anna"]
+
+
+def test_two_faces_like_the_same_person_only_the_more_similar_gets_the_name(tmp_path):
+    memory = tmp_path / "semantic.db"
+    add_face_vectors(memory, "Anna", [at(0)])
+    add_face_vectors(memory, "Ben", [at(60)])
+    # Both are most like Anna, the second more; the first, though like Ben too, isn't named him.
+    assert names_for(memory, [at(25), at(10)]) == [None, "Anna"]
+
+
+def test_with_no_one_known_no_face_has_a_name(tmp_path):
+    assert names_for(tmp_path / "semantic.db", [at(0), at(90)]) == [None, None]
+
+
+def _change(memory, *statements):
+    """Change semantic memory by hand, as a user with SQLite could."""
+    with closing(sqlite3.connect(memory)) as db, db:
+        for statement in statements:
+            db.execute(statement)
+
+
+def test_the_fingerprint_changes_whenever_anyone_in_semantic_memory_does(tmp_path):
+    memory = tmp_path / "semantic.db"
+    no_one = fingerprint(memory)
+    add_face_vectors(memory, "Anna", ANNA)
+    anna = fingerprint(memory)
+    assert anna == fingerprint(tmp_path / "semantic.db") != no_one  # the same while no one changes
+    add_face_vectors(memory, "anna", [[0.0, 1.0]])
+    assert fingerprint(memory) not in (anna, no_one)
+    _change(memory, "DELETE FROM vectors WHERE id = (SELECT MAX(id) FROM vectors)")
+    assert fingerprint(memory) == anna
+    _change(memory, "DELETE FROM vectors", "DELETE FROM people")
+    assert fingerprint(memory) == no_one
+
+
+def test_names_and_the_fingerprint_fail_when_semantic_memory_cant_be_read(tmp_path):
+    memory = tmp_path / "semantic.db"
+    memory.write_bytes(b"not a database, and long enough to have a header....")
+    with pytest.raises(sqlite3.DatabaseError):
+        names_for(memory, [at(0)])
+    with pytest.raises(sqlite3.DatabaseError):
+        fingerprint(memory)

@@ -1,6 +1,7 @@
 """
-End-to-end tests for adding a known person (#55, tests designed in #63), in
-headless Chrome at 1280 px.
+End-to-end tests for adding a known person (#55, tests designed in #63), and
+being called by name once known (#56, designed in #68), in headless Chrome at
+1280 px.
 
 - E1 uses the real page, server and models, and watches what the page asks to
   say out loud (nothing comes out of the speaker).
@@ -23,18 +24,23 @@ Needs `pip install playwright` (it uses the installed Google Chrome). E1 needs
 4 photos of one person's face, each with only them in it (from LFW, say), in
 data/e2e/known-faces/ (git-ignored: never put them in the repo), and skips
 without them. The photo with no face, the one with two faces and the copy are
-made in a temporary folder. E1 removes Anna and Ben from the app's semantic
-memory (memory/semantic.db) before it starts, and the ones it taught after;
-any the user already had are put back.
+made in a temporary folder. E1 hides everyone in the app's semantic memory
+(memory/semantic.db), and the episode of the 4th photo, which it describes,
+in memory/episodes/, before it starts; after, it removes the ones it taught
+and the episode it saved, and puts back what the user had.
 """
+import hashlib
+import json
 import sqlite3
 from contextlib import closing
 
 import pytest
 
+from brain.memory.remember import EPISODES
 from brain.memory.semantic import SEMANTIC, add_face_vectors, known_people
-from pictures_to_story_ideas import (  # noqa: F401  (page and heard are fixtures)
-    REPO, VIEWPORT, FakeServer, choose, copies, drop, heard, made_picture, page, paste,
+from pictures_to_story_ideas import (  # noqa: F401  (forget, page and heard are fixtures)
+    REPO, VIEWPORT, FakeServer, choose, copies, describe_chosen, drop, forget, heard, made_picture, page, paste,
+    reply_words,
 )
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -89,11 +95,19 @@ def forget_people():
         SEMANTIC.unlink(missing_ok=True)
 
 
-def memory_files():
-    """Every file in the app's memory/ but semantic memory itself and SQLite's own files beside it."""
+def memory_files(leaving_out=()):
+    """
+    Every file in the app's memory/ but semantic memory itself, SQLite's own
+    files beside it, and the files in `leaving_out`.
+    """
     folder = SEMANTIC.parent
-    return sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.startswith(SEMANTIC.name)) \
-        if folder.is_dir() else []
+    return sorted(p for p in folder.rglob("*") if p.is_file() and not p.name.startswith(SEMANTIC.name)
+                  and p not in leaving_out) if folder.is_dir() else []
+
+
+def episode_file(path):
+    """Where the real app keeps the episode of the picture at `path`."""
+    return EPISODES / f"{hashlib.sha256(path.read_bytes()).hexdigest()}.json"
 
 
 def vectors_of(name):
@@ -150,14 +164,32 @@ def add_known_person(page, name, paths):
     choose(page, "Choose Files", paths)
 
 
+def describe(page, path):
+    """Choose the picture at `path` and describe it, the only picture in a new chat."""
+    choose(page, "Choose Files", [path])
+    describe_chosen(page, 1, 1)
+
+
+def feelings(page):
+    """What the newest reply says about how its characters look, as shown."""
+    return page.locator("#replies .reply").last.locator('[data-part="feelings"]').inner_text()
+
+
 # ---- Core test: real ----
 
 @real
-def test_e1_add_anna_fail_on_ben_add_to_anna_again(forget_people, page, heard, tmp_path):
+def test_e1_add_anna_fail_on_ben_then_anna_is_named_and_added_to_again(forget_people, forget, page, heard, tmp_path):
     anna, nobody = PHOTOS[:4], no_face(tmp_path)
     both, (again,) = two_faces(tmp_path, anna[0], anna[1]), copies(tmp_path, anna[0], 1)
-    forget_people("Anna", "Ben")
-    files_before = memory_files()
+    p1 = anna[3]  # added to Anna only at the end, so until then she's named in it by matching
+    forget_people("Anna", "Ben", *(person["name"] for person in known_people(SEMANTIC)))  # no one is known
+    forget([p1])
+    p1_episode = episode_file(p1)
+    files_before = memory_files(leaving_out=[p1_episode])
+
+    # No one taught: P1's reply names no one.
+    describe(page, p1)
+    assert not any("Anna" in words for words in reply_words(page, 0))
 
     # Voice on, Text off; Add a known person opens an empty screen.
     page.get_by_role("button", name="Voice").click()
@@ -183,7 +215,7 @@ def test_e1_add_anna_fail_on_ben_add_to_anna_again(forget_people, page, heard, t
     assert heard == []
     vectors = vectors_of("Anna")
     assert len(vectors) == 3 and all(len(v) == 512 for v in vectors)
-    assert memory_files() == files_before  # no photo saved
+    assert memory_files(leaving_out=[p1_episode]) == files_before  # no photo saved
 
     # Ben, with only the photo with no face: nothing kept, and why.
     page.get_by_role("button", name="Add another person").click()
@@ -196,15 +228,21 @@ def test_e1_add_anna_fail_on_ben_add_to_anna_again(forget_people, page, heard, t
     assert vectors_of("Ben") is None
 
     page.get_by_role("button", name="Back").click()
-    assert page.locator("#start").is_visible()
+    assert page.locator("#chat").is_visible()
 
-    # After a reload, "anna" is the same person: a 4th vector.
+    # After a reload, P1 is described again, not recalled: Anna is named, and her episode keeps her face.
     page.reload()
-    add_known_person(page, "anna", [anna[3]])
+    describe(page, p1)
+    assert "Anna" in feelings(page)
+    (character,) = [c for c in json.loads(p1_episode.read_text())["characters"] if c.get("name") == "Anna"]
+    assert len(character["vector"]) == 512
+
+    # "anna" is the same person: a 4th vector.
+    add_known_person(page, "anna", [p1])
     remember(page, "Add another person")
     assert results(page) == ["✓ Used"]
     assert len(vectors_of("Anna")) == 4
-    assert heard == [] and memory_files() == files_before
+    assert heard == [] and memory_files(leaving_out=[p1_episode]) == files_before
 
 
 # ---- Edge cases: mocked ----

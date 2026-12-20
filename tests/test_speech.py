@@ -120,6 +120,26 @@ def test_qwen_is_told_a_known_character_by_name_and_where_they_are_and_anyone_el
     assert "Characters and how they look: Anna, the woman on the left (happy); a man with a beard (angry)\n" in facts
 
 
+def test_qwen_is_told_who_it_knows_with_where_they_are_and_how_they_look_before_how_it_feels():
+    qwen = FakeQwen(REPLY)
+    speak(qwen, characters=(MAN, ANNA, {**ANNA, "name": "Ben", "character": "a boy", "emotion": "Sadness"}))
+    facts = qwen.calls[0]["messages"][-1]["content"]
+    assert facts.endswith(
+        'People you know (call each one by name, never "a man" or "the man"):\n'
+        "- Anna\n  - who: the woman on the left in what your eyes saw\n  - feeling: happy\n"
+        "- Ben\n  - who: the boy on the left in what your eyes saw\n  - feeling: sad\n"
+        "How it made you feel: playful"
+    )
+
+
+def test_the_worked_examples_tell_qwen_who_it_knows_only_where_it_knows_someone():
+    qwen = FakeQwen(REPLY)
+    speak(qwen)
+    known_example, nobody_example, facts = (m["content"] for m in qwen.calls[0]["messages"] if m["role"] == "user")
+    assert "People you know (" in known_example and "- Mia\n" in known_example
+    assert "People you know" not in nobody_example and "People you know" not in facts
+
+
 @pytest.mark.parametrize("box, place", [
     ([0, 0, 20, 10], "on the left"), ([35, 0, 55, 10], "in the middle"), ([70, 0, 90, 10], "on the right"),
 ])

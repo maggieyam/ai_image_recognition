@@ -13,7 +13,12 @@ A character the brain knows (memory/semantic.py) is given to Qwen by name and
 by where their face is, in the words the description uses ("Anna, the woman on
 the left (happy)"), not by their caption: given their caption, Qwen couldn't
 tell which person in the description it was, and named no one, or the wrong
-one. Where they are is the only thing Speak reads from the picture: its width.
+one. They are told again in a block of the people it knows, each with who they
+are in the description and how they look: with the name only in the characters
+list, Qwen still called them "a man" in what it saw; with a plain sentence
+instead of the block, or with them left out of the list, it gave the name to
+the wrong man. Where they are is the only thing Speak reads from the picture:
+its width.
 If what it saw, or how the characters look, leaves out a name, that part is
 said in plain sentences instead, so the name always shows. Anyone else keeps
 their caption.
@@ -48,7 +53,7 @@ from brain.perception.faces import feeling
 SYSTEM = (
     "You tell the user, in the first person, what you just saw and how you feel about it. You get what you "
     "were looking at, what your eyes saw, the main characters you saw with how each one looks, the people you "
-    "know among them, and how it made you feel. "
+    "know with who each one is in what your eyes saw, and how it made you feel. "
     "Reply in JSON with four parts, each one or two short sentences, in English:\n"
     '"saw": what you saw, starting with "I saw". Only what your eyes saw, but call each person you know by '
     "their name. Never give anyone else a name.\n"
@@ -90,7 +95,22 @@ def _facts(looking_at, description, characters, mood):
     who = "; ".join(f"{_told(c)} ({c['feeling']})" for c in characters) or "none found"
     return (
         f"You were looking at: {looking_at}\nWhat your eyes saw: {description}\n"
-        f"Characters and how they look: {who}\nHow it made you feel: {mood}"
+        f"Characters and how they look: {who}\n{_known(characters)}How it made you feel: {mood}"
+    )
+
+
+def _known(characters):
+    """
+    The people the brain knows, each with who they are in the description and
+    how they look, as a block of their own; "" if it knows no one.
+    """
+    known = [c for c in characters if c.get("name")]
+    if not known:
+        return ""
+    return 'People you know (call each one by name, never "a man" or "the man"):\n' + "".join(
+        f"- {c['name']}\n  - who: the {_person(c['character'])} {c['place']} in what your eyes saw\n"
+        f"  - feeling: {c['feeling']}\n"
+        for c in known
     )
 
 
@@ -132,8 +152,8 @@ def _listed(things):
 # Two worked examples, as (what the eyes saw, the characters, the brain's mood,
 # the reply); small models follow a demonstration far better than instructions
 # alone. In one the characters feel differently from the brain, and one of
-# them is someone the brain knows, told by where she is; in the other there
-# are no characters.
+# them is someone the brain knows, told by where she is and in the block of
+# people it knows; in the other there are no characters.
 EXAMPLES = [
     (
         "A grey cat sits on a windowsill, looking out at the rain. The girl on the left is wearing a yellow coat "

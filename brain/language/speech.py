@@ -9,16 +9,15 @@ left it on the workspace. What the eyes were looking at comes with the stimulus
 ("looking_at"): the web page says it's a picture the user showed; an eye on
 the world would say something else, and the prompt doesn't decide it.
 
-A character the brain knows (memory/semantic.py) is given to Qwen by name and
-by where their face is, in the words the description uses ("Anna, the woman on
-the left (happy)"), not by their caption: given their caption, Qwen couldn't
-tell which person in the description it was, and named no one, or the wrong
-one. They are told again in a block of the people it knows, each with who they
-are in the description and how they look: with the name only in the characters
-list, Qwen still called them "a man" in what it saw; with a plain sentence
-instead of the block, or with them left out of the list, it gave the name to
-the wrong man. Where they are is the only thing Speak reads from the picture:
-its width.
+A character the brain knows (memory/semantic.py) is given to the language
+model (SmolLM3 by default) by name, with the person word from their caption
+and where their face is: "Anna, the woman on the left (happy)". Where they are
+is "on the left", "in the middle" or "on the right", from the middle of their
+face's box; the picture's width is the only thing Speak reads from the
+picture. They are told again in a block of the people it knows, each with who
+they are and how they look. This helps the model find them in the
+description: in one test on one photo, given only their caption, it named no
+one or the wrong person.
 If what it saw, or how the characters look, leaves out a name, that part is
 said in plain sentences instead, so the name always shows. Anyone else keeps
 their caption.

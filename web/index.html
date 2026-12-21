@@ -67,6 +67,7 @@
   .tile .remove { position:absolute; top:6px; right:6px; width:44px; height:44px; border-radius:50%;
                   border:1px solid var(--muted); background:var(--bg); font-size:20px; cursor:pointer; }
   .tile.add { border:2px dashed var(--muted); background:transparent; cursor:pointer; }
+  #pick .drop { width:100%; padding:12px 24px; gap:2px; margin-bottom:16px; text-align:center; }
   .note { margin:0 0 12px; }
   .where { border:0; padding:0; margin:0 0 16px; }
   .where legend { padding:0; margin-bottom:8px; }
@@ -124,8 +125,8 @@
            align-items:center; justify-content:center; font-size:11px; }
   .thumb img { width:100%; height:100%; object-fit:cover; }
   .shelf .drop { flex:0 0 100%; width:auto; padding:12px 24px; gap:2px; text-align:center; }
-  .shelf .drop-title { font-size:15px; }
-  .shelf .drop .hint { font-size:13px; }
+  :is(#pick, .shelf) .drop-title { font-size:15px; }
+  :is(#pick, .shelf) .drop .hint { font-size:13px; }
 
   .ideas { flex:1; min-width:0; display:flex; flex-direction:column; padding:0 32px; }
   .tabs { display:flex; border-bottom:1px solid var(--line); }
@@ -187,6 +188,10 @@
   <div class="chosen">
     <div class="tiles" id="tiles"></div>
     <p class="note" id="too-many" role="status" hidden>You can add up to 5 pictures at a time.</p>
+    <div class="drop" id="pick-drop">
+      <div class="drop-title">Paste or drop your pictures here</div>
+      <div class="hint">Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.</div>
+    </div>
     <fieldset class="where" id="where" hidden>
       <legend>Where should these pictures go?</legend>
       <div class="options">
@@ -1037,7 +1042,7 @@ document.addEventListener("paste", (e) => {
 
 // Drop pictures anywhere; the box on the screen shown shows where.
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-const DROP_BOXES = ["drop", "shelf-drop", "photo-drop"];
+const DROP_BOXES = ["drop", "pick-drop", "shelf-drop", "photo-drop"];
 document.addEventListener("dragover", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();  // or the browser opens the file instead of this page

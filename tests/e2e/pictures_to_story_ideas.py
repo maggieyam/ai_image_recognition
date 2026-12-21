@@ -436,6 +436,16 @@ def test_e8_back(fake, tmp_path):
     assert page.locator("#shelf .thumb").count() == 1
 
 
+def test_while_choosing_a_smaller_paste_box_shows(fake, tmp_path):
+    page, title = fake.page, "Paste or drop your pictures here"
+    start_box = page.locator("#start .drop", has=page.get_by_text(title)).bounding_box()
+    choose(page, "Choose Files", [made_picture(tmp_path)])
+    box = page.locator("#pick .drop", has=page.get_by_text(title))
+    assert box.is_visible()
+    assert box.get_by_text("Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.").is_visible()
+    assert box.bounding_box()["height"] < start_box["height"]
+
+
 def test_after_describing_a_smaller_paste_box_shows(fake, tmp_path):
     page, title = fake.page, "Paste or drop your pictures here"
     start_box = page.locator("#start .drop", has=page.get_by_text(title)).bounding_box()

@@ -349,7 +349,7 @@ def test_e1_one_collection_start_to_end(forget, page, heard, tmp_path):
     assert not page.locator("#pick").is_visible() and not page.locator("#chat").is_visible()
     for words in ["Upload or paste one or more images and get a short description of each.",
                   "Paste or drop your pictures here"]:
-        assert page.get_by_text(words).is_visible()
+        assert page.locator("#start").get_by_text(words).is_visible()
     assert page.get_by_role("button", name="Choose Files").is_visible()
 
     # Paste 1: one picture, and no collection to add to yet.
@@ -434,6 +434,17 @@ def test_e8_back(fake, tmp_path):
     page.get_by_role("button", name="Back").click()
     assert page.locator("#chat").is_visible() and page.inner_html("#replies") == before
     assert page.locator("#shelf .thumb").count() == 1
+
+
+def test_after_describing_a_smaller_paste_box_shows(fake, tmp_path):
+    page, title = fake.page, "Paste or drop your pictures here"
+    start_box = page.locator("#start .drop", has=page.get_by_text(title)).bounding_box()
+    choose(page, "Choose Files", [made_picture(tmp_path)])
+    describe_chosen(page, 1, 1)
+    box = page.locator("#chat .drop", has=page.get_by_text(title))
+    assert box.is_visible()
+    assert box.get_by_text("Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.").is_visible()
+    assert box.bounding_box()["height"] < start_box["height"]
 
 
 def test_e19_brainstorm_again_after_adding_a_picture_replaces_the_ideas(fake, tmp_path):

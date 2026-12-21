@@ -123,6 +123,9 @@
   .thumb { width:72px; height:48px; border-radius:8px; overflow:hidden; background:var(--card); display:flex;
            align-items:center; justify-content:center; font-size:11px; }
   .thumb img { width:100%; height:100%; object-fit:cover; }
+  .shelf .drop { flex:0 0 100%; width:auto; padding:12px 24px; gap:2px; text-align:center; }
+  .shelf .drop-title { font-size:15px; }
+  .shelf .drop .hint { font-size:13px; }
 
   .ideas { flex:1; min-width:0; display:flex; flex-direction:column; padding:0 32px; }
   .tabs { display:flex; border-bottom:1px solid var(--line); }
@@ -233,6 +236,10 @@
     <div class="messages" id="messages"><div class="column" id="replies" aria-live="polite"></div></div>
     <div class="shelf"><div class="column">
       <div id="shelf"></div>
+      <div class="drop" id="shelf-drop">
+        <div class="drop-title">Paste or drop your pictures here</div>
+        <div class="hint">Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.</div>
+      </div>
       <button type="button" class="plain" id="add-pictures">+ Add pictures</button>
       <button type="button" class="plain" id="know-from-chat">Add a known person</button>
     </div></div>
@@ -1028,9 +1035,9 @@ document.addEventListener("paste", (e) => {
   addFiles(files);
 });
 
-// Drop pictures anywhere; the start screen's box, or the known person's, shows where.
+// Drop pictures anywhere; the box on the screen shown shows where.
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-const DROP_BOXES = ["drop", "photo-drop"];
+const DROP_BOXES = ["drop", "shelf-drop", "photo-drop"];
 document.addEventListener("dragover", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();  // or the browser opens the file instead of this page

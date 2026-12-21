@@ -457,6 +457,32 @@ def test_after_describing_a_smaller_paste_box_shows(fake, tmp_path):
     assert box.bounding_box()["height"] < start_box["height"]
 
 
+def test_in_a_short_window_choosing_pictures_scrolls_from_the_first_picture_to_describe(fake, tmp_path):
+    page = fake.page
+    page.set_viewport_size({"width": 600, "height": 640})  # the tiles wrap two to a row
+    choose(page, "Choose Files", copies(tmp_path, made_picture(tmp_path), 5))
+    below_top_bar = page.locator(".top").bounding_box()["height"]
+    first = page.locator("#tiles .tile").first
+    ends = [page.get_by_role("button", name="Back"), page.get_by_role("button", name="Describe images")]
+
+    def in_window(locator):
+        box = locator.bounding_box()
+        return box["y"] >= below_top_bar and box["y"] + box["height"] <= 640
+
+    def scroll_until(dy, locators):
+        """Scroll the wheel over the screen by `dy` until every one of `locators` is fully in the window."""
+        page.mouse.move(300, 400)
+        for _ in range(10):
+            page.mouse.wheel(0, dy)
+            page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+            if all(in_window(locator) for locator in locators):
+                return True
+        return False
+
+    assert scroll_until(400, ends), "Back and Describe images can't be scrolled into the window"
+    assert scroll_until(-400, [first]), "the first picture can't be scrolled into the window"
+
+
 def test_e19_brainstorm_again_after_adding_a_picture_replaces_the_ideas(fake, tmp_path):
     page = fake.page
     first, second = copies(tmp_path, made_picture(tmp_path), 2)

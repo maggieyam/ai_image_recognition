@@ -2,7 +2,7 @@
 YuNet, OpenCV's face detector (MIT licence, 230 KB), downloaded to models/ on
 first use. It finds the faces in everyday photos (people from the waist up)
 that Florence-2 only labels "person", each with 5 points to line it up by;
-Florence-2 and SCRFD find the faces in close-ups, which YuNet misses.
+SCRFD finds the faces in close-ups, which YuNet misses.
 
 It runs on the CPU: OpenCV's pip packages can't run it on CUDA or Metal. It's
 small enough for that (about 4 ms for a 512x512 picture on an M5 Max).
@@ -36,10 +36,6 @@ class YuNet:
         )
         # One detector for every request: its input size is set per picture.
         self.lock = threading.Lock()
-
-    def find_faces(self, image):
-        """The boxes [x1, y1, x2, y2] of the faces in a PIL image."""
-        return [face["box"] for face in self.find_faces_with_points(image)]
 
     def find_faces_with_points(self, image):
         """

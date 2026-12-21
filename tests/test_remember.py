@@ -16,6 +16,7 @@ def described(description):
         characters=[{"character": "a woman in a red coat", "box": [0, 0, 9, 9], "emotion": "Sadness"}],
         moods=[("lonely", 0.5), ("sad", 0.3), ("gloomy", 0.1)],
         said=SAID,
+        semantic="the fingerprint",
     )
 
 
@@ -26,6 +27,7 @@ def test_an_episode_keeps_what_was_worked_out_about_the_picture_and_what_was_sai
         "characters": [{"caption": "a woman in a red coat", "feeling": "sad"}],
         "moods": [{"mood": "lonely", "score": 0.5}, {"mood": "sad", "score": 0.3}, {"mood": "gloomy", "score": 0.1}],
         "reply": SAID,
+        "semantic": "the fingerprint",
     }
 
 
@@ -42,3 +44,23 @@ def test_an_episode_that_cant_be_saved_is_logged_and_the_reply_goes_on(tmp_path,
     with caplog.at_level(logging.ERROR):
         Remember(blocked).run(described("A woman waits in the rain."))  # doesn't raise
     assert "episode" in caplog.text
+
+
+def test_an_episode_keeps_each_characters_face_vector_its_name_if_known_and_semantic_memorys_fingerprint(tmp_path):
+    workspace = described("A woman waits in the rain.")
+    workspace.post(
+        characters=[
+            {"character": "a woman in a red coat", "emotion": "Sadness", "vector": [0.6, 0.8], "name": "Anna"},
+            {"character": "a man with a beard", "emotion": "Anger", "vector": [1.0, 0.0]},
+            {"character": "a girl crying", "emotion": "Sadness"},  # her vector couldn't be made
+        ],
+        semantic="the fingerprint",
+    )
+    Remember(tmp_path).run(workspace)
+    episode = json.loads((tmp_path / f"{PICTURE_ID}.json").read_text())
+    assert episode["characters"] == [
+        {"caption": "a woman in a red coat", "feeling": "sad", "vector": [0.6, 0.8], "name": "Anna"},
+        {"caption": "a man with a beard", "feeling": "angry", "vector": [1.0, 0.0]},
+        {"caption": "a girl crying", "feeling": "sad"},
+    ]
+    assert episode["semantic"] == "the fingerprint"

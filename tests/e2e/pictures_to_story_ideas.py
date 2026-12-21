@@ -483,6 +483,38 @@ def test_in_a_short_window_choosing_pictures_scrolls_from_the_first_picture_to_d
     assert scroll_until(-400, [first]), "the first picture can't be scrolled into the window"
 
 
+def test_in_a_short_window_the_start_screen_scrolls_from_its_first_line_to_add_a_known_person(fake):
+    page = fake.page
+    page.set_viewport_size({"width": 1280, "height": 450})
+    below_top_bar = page.locator(".top").bounding_box()["height"]
+    first = page.locator("#start > *").first
+    last = page.get_by_role("button", name="Add a known person")
+
+    def in_window(locator):
+        box = locator.bounding_box()
+        return box["y"] >= below_top_bar and box["y"] + box["height"] <= 450
+
+    def scroll_until(dy, locator):
+        """Scroll the wheel over the screen by `dy` until `locator` is fully in the window."""
+        page.mouse.move(640, 300)
+        for _ in range(10):
+            page.mouse.wheel(0, dy)
+            page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+            if in_window(locator):
+                return True
+        return False
+
+    assert in_window(first), "the start screen's first line is not below the top bar"
+    assert scroll_until(400, last), "Add a known person can't be scrolled into the window"
+    assert scroll_until(-400, first), "the start screen's first line can't be scrolled into the window"
+
+
+def test_the_start_screen_shows_the_app_name_once_in_the_top_bar(fake):
+    page = fake.page
+    assert page.get_by_text("Image Recognizer", exact=True).count() == 1
+    assert page.locator(".top").get_by_text("Image Recognizer", exact=True).is_visible()
+
+
 def test_e19_brainstorm_again_after_adding_a_picture_replaces_the_ideas(fake, tmp_path):
     page = fake.page
     first, second = copies(tmp_path, made_picture(tmp_path), 2)

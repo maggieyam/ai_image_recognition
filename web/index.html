@@ -43,9 +43,11 @@
   .muted { color:var(--muted); }
 
   /* 1. Start */
-  #start { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; }
-  #start h1 { font-size:32px; margin:0 0 16px; }
+  /* Auto margins centre the content, and give way to scrolling when it's taller than the screen. */
+  #start { display:flex; flex-direction:column; align-items:center; padding:24px; text-align:center; overflow-y:auto; }
   #start .sub { margin:0 0 20px; }
+  #start > :first-child { margin-top:auto; }
+  #start > :last-child { margin-bottom:auto; }
   .drop { width:560px; max-width:100%; padding:40px 32px 40px; border:2px dashed var(--muted); border-radius:16px;
           background:var(--card); display:flex; flex-direction:column; align-items:center; gap:6px; }
   .drop.over { border-color:var(--pick); }
@@ -171,7 +173,6 @@
 <input type="file" id="file" accept="image/*" multiple hidden>
 
 <section class="screen" id="start">
-  <h1>Image Recognizer</h1>
   <p class="sub">Upload or paste one or more images and get a short description of each.</p>
   <div class="drop" id="drop">
     <svg width="28" height="36" viewBox="0 0 28 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".7">

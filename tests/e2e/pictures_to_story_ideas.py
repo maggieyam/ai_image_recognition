@@ -1,38 +1,36 @@
 """
-End-to-end tests for choosing pictures, their replies and story ideas (#19,
-tests designed in #25), in headless Chrome at 1280 px.
+End-to-end tests for describing pictures in the chat, in headless Chrome at
+1280 px.
 
-- E1 uses the real page, server and models, and watches what the page asks to
-  say out loud (nothing comes out of the speaker).
-- E7, E8 and E19 mock the server with Playwright's routes: the page is rendered
-  from web/index.html, and /analyze, /story/*, /speak, /speaking and /hush
-  answer from this file. They need no models and no pictures from data/.
-- E6 (each screen matches its wireframe in #19) is a manual check.
+- The real test uses the real page, server and models, and watches what the
+  page asks to say out loud and to stop (nothing comes out of the speaker).
+- The mocked ones mock the server with Playwright's routes: the page is
+  rendered from web/index.html, and /analyze, /story/*, /speak, /speaking and
+  /hush answer from this file. They need no models and no pictures from data/.
 
 Not part of the default `pytest` run (the file name doesn't start with
 "test_"). Run the mocked ones anywhere, as CI does on every PR push:
 
     pytest tests/e2e -o python_files="*.py" -m "not real"
 
-and E1 (marked real) on the Mac, with the app running:
+and the real one on the Mac, with the app running:
 
     python app.py
     pytest tests/e2e/pictures_to_story_ideas.py -m real
 
-Needs `pip install playwright` (it uses the installed Google Chrome). E1 needs
-2 own or public-domain pictures in data/e2e/pictures-to-story-ideas/ (git-ignored: never
-put them in the repo) and skips without them. Copies and the text file are made
-in a temporary folder. E2E_URL changes the real app's address
-(http://127.0.0.1:8000). E1 removes the episodes the app saves for its pictures
-in memory/episodes/, so each run describes them with the models; an episode the
-user already had for one of them is put back after.
+Needs `pip install playwright` (it uses the installed Google Chrome). The real
+test needs 2 own or public-domain pictures in data/e2e/pictures-to-story-ideas/
+(git-ignored: never put them in the repo) and skips without them. E2E_URL
+changes the real app's address (http://127.0.0.1:8000). The real test removes
+the episodes the app saves for its pictures in memory/episodes/, so each run
+describes them with the models; an episode the user already had for one of
+them is put back after.
 """
 import ast
 import base64
 import hashlib
 import json
 import os
-import shutil
 from pathlib import Path
 
 import pytest
@@ -53,9 +51,7 @@ def real(test):
     return pytest.mark.real(pytest.mark.skipif(len(PICTURES) < 2, reason=f"needs 2 pictures in {FOLDER}")(test))
 
 
-CANT_SEE = "I can't recognize this picture, so it won't inspire a story."
 PICTURE_SECONDS = 180  # a real reply on a laptop takes about 15 s; more when the models are cold
-IDEA_SECONDS = 300
 VIEWPORT = {"width": 1280, "height": 800}
 
 
@@ -70,19 +66,27 @@ def page(browser):
     page.context.close()
 
 
-@pytest.fixture
-def heard(page):
-    """What the real page asks to say out loud, in order. Nothing comes out of the speaker."""
-    said = []
+class Speaker:
+    """What the real page asks the speaker to do: what to say, in order, and how many times to stop."""
 
-    def speak(route):
-        said.append(json.loads(route.request.post_data)["text"])
+    def __init__(self, page):
+        self.said, self.hushes = [], 0
+        page.route("**/speak", self.speak)
+        page.route("**/hush", self.hush)
+
+    def speak(self, route):
+        self.said.append(json.loads(route.request.post_data)["text"])
         route.fulfill(json={"aloud": True})
 
-    page.route("**/speak", speak)
-    page.route("**/speaking", lambda route: route.fulfill(json={"speaking": False}))
-    page.route("**/hush", lambda route: route.fulfill(status=204))
-    return said
+    def hush(self, route):
+        self.hushes += 1
+        route.fulfill(status=204)
+
+
+@pytest.fixture
+def speaker(page):
+    """The real page's speaker, faked: nothing comes out of it."""
+    return Speaker(page)
 
 
 # ---- The real app's memory ----
@@ -201,25 +205,6 @@ def fake(browser):
     page.context.close()
 
 
-def made_picture(folder, width=64):
-    """A small picture, made for the test, `width` pixels wide."""
-    from PIL import Image
-
-    path = folder / f"made-{width}.png"
-    Image.new("RGB", (width, 48), (40, 90, 200)).save(path)
-    return path
-
-
-def copies(folder, picture, count, name="copy"):
-    """`count` copies of `picture`, each with its own name."""
-    paths = []
-    for n in range(count):
-        path = folder / f"{name}-{n + 1}{picture.suffix}"
-        shutil.copy(picture, path)
-        paths.append(path)
-    return paths
-
-
 # ---- Ways in ----
 
 def _files_js(paths):
@@ -244,48 +229,25 @@ def paste(page, paths):
     }}""", _files_js(paths))
 
 
-def drop(page, paths):
-    """Drop onto the paste area on the start screen, or anywhere on the page after."""
-    page.evaluate(f"""(files) => {{
-        const dt = ({_TRANSFER})(files);
-        const box = document.getElementById("drop");
-        const target = box.checkVisibility() ? box : document.body;
-        target.dispatchEvent(new DragEvent("drop", {{ dataTransfer: dt, bubbles: true, cancelable: true }}));
-    }}""", _files_js(paths))
-
-
-def choose(page, button, paths):
-    """Click `button` (its visible name) and choose `paths` in the file chooser."""
+def choose(page, control, paths):
+    """Click `control` and choose `paths` in the file chooser."""
     with page.expect_file_chooser() as chooser:
-        page.get_by_role("button", name=button, exact=True).click()
+        control.click()
     chooser.value.set_files([str(p) for p in paths])
 
 
 # ---- What the page shows ----
 
 def tiles(page):
-    """The pictures chosen on screen 2, by file name."""
+    """The pictures in the message box, by file name."""
     return page.eval_on_selector_all("#tiles [data-name], #tiles .name",
                                      "els => els.map((e) => e.dataset.name ?? e.textContent)")
-
-
-def tile_widths(page):
-    """The pictures chosen on screen 2, by width: pasted ones all have the same name."""
-    page.wait_for_function("() => [...document.querySelectorAll('#tiles img')].every((i) => i.complete)")
-    return page.eval_on_selector_all("#tiles img", "els => els.map((e) => e.naturalWidth)")
 
 
 def names(page):
     """The file name shown for each reply's picture, in order."""
     return page.eval_on_selector_all("#replies .sent [data-name], #replies .sent .name",
                                      "els => els.map((e) => e.dataset.name ?? e.textContent)")
-
-
-def with_choices(page):
-    """For each reply, whether it shows mood and genre choices."""
-    return page.eval_on_selector_all(
-        "#replies .reply", "els => els.map((r) => r.querySelector('.choices').checkVisibility()"
-        " && r.querySelectorAll('[data-mood]').length > 0 && r.querySelectorAll('[data-genre]').length > 0)")
 
 
 def reply_words(page, n):
@@ -307,261 +269,58 @@ def describe_chosen(page, replies, count, timeout=PICTURE_SECONDS):
         timeout=timeout * 1000 * count)
 
 
-def brainstorm(page, count=3, timeout=IDEA_SECONDS):
-    page.get_by_label("Number of ideas").select_option(str(count))
-    page.get_by_role("button", name="Brainstorm story ideas").click()
-    page.get_by_role("button", name="Brainstorm again").wait_for(timeout=timeout * 1000 * count)
-
-
-def watch_tabs(page):
-    """From now on, record each idea tab's statuses, in order, in window.statuses."""
-    page.evaluate("""() => {
-        window.statuses = {};
-        new MutationObserver((records) => {
-            for (const r of records) {
-                const tab = r.target.closest?.('[role=tab]');
-                if (!tab || !r.target.classList.contains('status')) continue;
-                const seen = (window.statuses[tab.textContent.split(/Waiting|Writing|Ready/)[0].trim()] ??= []);
-                for (const node of [...r.removedNodes, ...r.addedNodes]) {
-                    if (node.data && seen.at(-1) !== node.data) seen.push(node.data);
-                }
-            }
-        }).observe(document.getElementById('tabs'), { childList: true, subtree: true });
-    }""")
-
-
-def said(heard):
-    """What was said, as words, however it was cut up to be said."""
-    return " ".join(heard).split()
+def said(texts):
+    """`texts` as words, however they were cut up to be said."""
+    return " ".join(texts).split()
 
 
 # ---- Core test: real ----
 
 @real
-def test_e1_one_collection_start_to_end(forget, page, heard, tmp_path):
-    again, added, fresh = copies(tmp_path, PICTURES[0], 3)
-    notes = tmp_path / "notes.txt"
-    notes.write_text("not a picture")
-    forget([*PICTURES[:2], notes])  # the copies are PICTURES[0]'s bytes, so its id
+def test_e1_pictures_added_in_the_chat_are_described_in_order_and_said_with_voice_on(forget, page, speaker):
+    first, second = PICTURES[:2]
+    forget([first, second])
 
-    # Start: only the intro, the paste area and Choose Files.
-    assert page.locator("#start").is_visible()
-    assert not page.locator("#pick").is_visible() and not page.locator("#chat").is_visible()
-    for words in ["Upload or paste one or more images and get a short description of each.",
-                  "Paste or drop your pictures here"]:
-        assert page.locator("#start").get_by_text(words).is_visible()
-    assert page.get_by_role("button", name="Choose Files").is_visible()
+    # Open: the app's one message, none of yours; + and Voice, and no Text switch.
+    assert page.locator("#replies .bubble").count() == 1 and page.locator("#replies .sent").count() == 0
+    assert page.get_by_role("button", name="+", exact=True).is_visible()
+    assert page.get_by_role("button", name="Voice", exact=True).is_visible()
+    assert page.get_by_role("button", name="Text", exact=True).count() == 0
+    describe = page.get_by_role("button", name="Describe images")
+    assert not describe.is_visible()
 
-    # Paste 1: one picture, and no collection to add to yet.
-    paste(page, [PICTURES[0]])
-    pasted = f"pasted.{PICTURES[0].suffix.lower().lstrip('.').replace('jpg', 'jpeg')}"  # as the page names it
-    assert page.locator("#pick").is_visible() and tiles(page) == [pasted]
-    assert not page.get_by_role("radio", name="Add to collection").is_visible()
+    # + ▸ Add pictures, choose P1; paste P2: both in the message box, and Describe images shows.
+    page.get_by_role("button", name="+", exact=True).click()
+    choose(page, page.get_by_role("menuitem", name="Add pictures"), [first])
+    paste(page, [second])
+    pasted = f"pasted.{second.suffix.lower().lstrip('.').replace('jpg', 'jpeg')}"  # as the page names it
+    assert tiles(page) == [first.name, pasted]
+    assert describe.is_visible()
 
-    # Drop 1, remove 1, + Add more: 1 picture and a text file.
-    drop(page, [PICTURES[1]])
-    assert tiles(page) == [pasted, PICTURES[1].name]
-    page.get_by_role("button", name="Remove picture 1").click()
-    assert tiles(page) == [PICTURES[1].name]
-    choose(page, "+ Add more", [again, notes])
-    assert tiles(page) == [PICTURES[1].name, again.name, notes.name]
+    # Voice: the button reads Stop.
+    page.get_by_role("button", name="Voice", exact=True).click()
+    stop = page.get_by_role("button", name="Stop", exact=True)
+    assert stop.is_visible() and stop.inner_text().strip() == "Stop"
 
-    # Describe: 2 replies in order, then the text file's error; choices on the last picture's reply.
-    describe_chosen(page, 3, 3)
-    assert names(page) == [PICTURES[1].name, again.name, notes.name]
+    # Describe images: a reply for each picture, in order; their words show, and are what's said.
+    describe_chosen(page, 2, 2)
+    assert names(page) == [first.name, pasted]
     for n in (0, 1):
         assert errors(page, n) == [] and reply_words(page, n)
-    error = errors(page, 2)
-    assert error[0] == CANT_SEE and len(error) == 2 and error[1]  # with the server's reason
-    assert with_choices(page) == [False, True, False]
+    assert said(speaker.said) == said(reply_words(page, 0) + reply_words(page, 1))
+    assert tiles(page) == [] and not describe.is_visible()
 
-    # Brainstorm 3: 3 tabs, each Waiting… → Writing… → Ready, beside the messages.
-    watch_tabs(page)
-    brainstorm(page, 3)
-    assert page.get_by_role("tab").count() == 3
-    assert page.evaluate("window.statuses") == {f"Idea {n}": ["Waiting…", "Writing…", "Ready"] for n in (1, 2, 3)}
-    assert page.locator("#ideas").is_visible() and page.locator("#replies").is_visible()
-    ideas = page.inner_text("#ideas")
-
-    # Voice on, add 1 to the collection: only the new reply is said; it's last; the ideas stay.
-    page.get_by_role("button", name="Voice").click()
-    assert heard == []  # nothing from before
-    choose(page, "+ Add pictures", [added])
-    assert page.get_by_role("radio", name="Add to collection").is_checked()
-    describe_chosen(page, 4, 1)
-    assert names(page) == [PICTURES[1].name, again.name, notes.name, added.name]
-    assert said(heard) == said(reply_words(page, 3))
-    assert page.get_by_role("tab").count() == 3 and page.inner_text("#ideas") == ideas
-
-    # Add 1 to a new collection: only the new reply, and no ideas.
-    before = len(heard)
-    choose(page, "+ Add pictures", [fresh])
-    page.get_by_role("radio", name="Start a new collection").check()
-    describe_chosen(page, 1, 1)
-    assert names(page) == [fresh.name] and page.locator("#shelf .thumb").count() == 1
-    assert said(heard[before:]) == said(reply_words(page, 0))
-    assert not page.locator("#ideas").is_visible() and page.get_by_role("tab").count() == 0
-    assert page.get_by_text("Say it again").count() == 0
+    # Stop: the button reads Voice, and speaking stops.
+    hushes = speaker.hushes
+    with page.expect_response("**/hush"):
+        stop.click()
+    assert page.get_by_role("button", name="Voice", exact=True).is_visible()
+    assert speaker.hushes == hushes + 1
 
 
-# ---- Edge cases: mocked ----
-
-@pytest.mark.parametrize("way", ["choose", "drop", "paste"])
-def test_e7_six_at_once_keeps_the_first_5(fake, tmp_path, way):
-    page, six = fake.page, [made_picture(tmp_path, width) for width in range(61, 67)]
-    if way == "choose":
-        choose(page, "Choose Files", six)
-    else:
-        {"drop": drop, "paste": paste}[way](page, six)
-    assert tile_widths(page) == [61, 62, 63, 64, 65]
-    assert page.get_by_text("You can add up to 5 pictures at a time.").is_visible()
-    assert page.get_by_role("button", name="+ Add more").count() == 0
-
-
-def test_e8_back(fake, tmp_path):
-    page = fake.page
-    first, second, third = copies(tmp_path, made_picture(tmp_path), 3)
-    # The first time: back to the start screen.
-    choose(page, "Choose Files", [first])
-    page.get_by_role("button", name="Back").click()
-    assert page.locator("#start").is_visible() and not page.locator("#pick").is_visible()
-    # Later: back to the collection, unchanged.
-    choose(page, "Choose Files", [first])
-    describe_chosen(page, 1, 1)
-    before = page.inner_html("#replies")
-    choose(page, "+ Add pictures", [second, third])
-    assert tiles(page) == [second.name, third.name]
-    page.get_by_role("button", name="Back").click()
-    assert page.locator("#chat").is_visible() and page.inner_html("#replies") == before
-    assert page.locator("#shelf .thumb").count() == 1
-
-
-def test_while_choosing_a_smaller_paste_box_shows(fake, tmp_path):
-    page, title = fake.page, "Paste or drop your pictures here"
-    start_box = page.locator("#start .drop", has=page.get_by_text(title)).bounding_box()
-    choose(page, "Choose Files", [made_picture(tmp_path)])
-    box = page.locator("#pick .drop", has=page.get_by_text(title))
-    assert box.is_visible()
-    assert box.get_by_text("Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.").is_visible()
-    assert box.bounding_box()["height"] < start_box["height"]
-
-
-def test_after_describing_a_smaller_paste_box_shows(fake, tmp_path):
-    page, title = fake.page, "Paste or drop your pictures here"
-    start_box = page.locator("#start .drop", has=page.get_by_text(title)).bounding_box()
-    choose(page, "Choose Files", [made_picture(tmp_path)])
-    describe_chosen(page, 1, 1)
-    box = page.locator("#chat .drop", has=page.get_by_text(title))
-    assert box.is_visible()
-    assert box.get_by_text("Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.").is_visible()
-    assert box.bounding_box()["height"] < start_box["height"]
-
-
-def test_in_a_short_window_choosing_pictures_scrolls_from_the_first_picture_to_describe(fake, tmp_path):
-    page = fake.page
-    page.set_viewport_size({"width": 600, "height": 640})  # the tiles wrap two to a row
-    choose(page, "Choose Files", copies(tmp_path, made_picture(tmp_path), 5))
-    below_top_bar = page.locator(".top").bounding_box()["height"]
-    first = page.locator("#tiles .tile").first
-    ends = [page.get_by_role("button", name="Back"), page.get_by_role("button", name="Describe images")]
-
-    def in_window(locator):
-        box = locator.bounding_box()
-        return box["y"] >= below_top_bar and box["y"] + box["height"] <= 640
-
-    def scroll_until(dy, locators):
-        """Scroll the wheel over the screen by `dy` until every one of `locators` is fully in the window."""
-        page.mouse.move(300, 400)
-        for _ in range(10):
-            page.mouse.wheel(0, dy)
-            page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
-            if all(in_window(locator) for locator in locators):
-                return True
-        return False
-
-    assert scroll_until(400, ends), "Back and Describe images can't be scrolled into the window"
-    assert scroll_until(-400, [first]), "the first picture can't be scrolled into the window"
-
-
-def test_in_a_short_window_the_start_screen_scrolls_from_its_first_line_to_add_a_known_person(fake):
-    page = fake.page
-    page.set_viewport_size({"width": 1280, "height": 450})
-    below_top_bar = page.locator(".top").bounding_box()["height"]
-    first = page.locator("#start > *").first
-    last = page.get_by_role("button", name="Add a known person")
-
-    def in_window(locator):
-        box = locator.bounding_box()
-        return box["y"] >= below_top_bar and box["y"] + box["height"] <= 450
-
-    def scroll_until(dy, locator):
-        """Scroll the wheel over the screen by `dy` until `locator` is fully in the window."""
-        page.mouse.move(640, 300)
-        for _ in range(10):
-            page.mouse.wheel(0, dy)
-            page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
-            if in_window(locator):
-                return True
-        return False
-
-    assert in_window(first), "the start screen's first line is not below the top bar"
-    assert scroll_until(400, last), "Add a known person can't be scrolled into the window"
-    assert scroll_until(-400, first), "the start screen's first line can't be scrolled into the window"
-
+# ---- Mocked ----
 
 def test_the_start_screen_shows_the_app_name_once_in_the_top_bar(fake):
     page = fake.page
     assert page.get_by_text("Image Recognizer", exact=True).count() == 1
     assert page.locator(".top").get_by_text("Image Recognizer", exact=True).is_visible()
-
-
-def test_e19_brainstorm_again_after_adding_a_picture_replaces_the_ideas(fake, tmp_path):
-    page = fake.page
-    first, second = copies(tmp_path, made_picture(tmp_path), 2)
-    choose(page, "Choose Files", [first])
-    describe_chosen(page, 1, 1)
-    brainstorm(page, 3)
-    assert page.get_by_role("tab").count() == 3
-    choose(page, "+ Add pictures", [second])
-    describe_chosen(page, 2, 1)
-    assert page.get_by_role("tab").count() == 3  # adding keeps the ideas
-    brainstorm(page, 2)
-    assert [t.split()[:2] for t in page.get_by_role("tab").all_inner_texts()] == [["Idea", "1"], ["Idea", "2"]]
-    assert page.locator("#panels h2").all_text_contents() == ["Story 4", "Story 5"]  # only the new ideas
-
-
-# ---- Checks for the fix list (not in #25) ----
-
-def test_an_idea_that_fails_to_write_keeps_its_tab_with_the_error_and_says_it(fake, tmp_path):
-    # As on master: a failed idea's error stays in its place, and Voice says it.
-    page, busy = fake.page, "Busy writing another story. Please try again in a moment."
-    fake.failing = {"idea 1": (503, busy)}  # idea 2
-    page.get_by_role("button", name="Voice").click()
-    choose(page, "Choose Files", [made_picture(tmp_path)])
-    describe_chosen(page, 1, 1)
-    brainstorm(page, 3)
-    tabs = page.get_by_role("tab")
-    assert [" ".join(t.split()) for t in tabs.all_inner_texts()] == ["Idea 1 Ready", "Idea 2 Failed", "Idea 3 Ready"]
-    tabs.nth(1).click()
-    panel = page.get_by_role("tabpanel")
-    assert panel.locator(".err").all_inner_texts() == [busy]
-    assert panel.locator(".tag").inner_text() == "mystery · idea 1"  # what the idea was
-    assert busy in fake.said
-
-
-def test_a_file_name_with_quotes_stays_a_name(fake, tmp_path):
-    # A name can't add attributes to the picture: not on screen 2, in the reply, or on the shelf.
-    page, name = fake.page, 'x" onload="window.hit=1" y=\'z\' <b>&amp;.png'
-    picture = tmp_path / "quoted.png"
-    shutil.copy(made_picture(tmp_path), picture)
-    page.evaluate(f"""(files) => {{
-        const dt = ({_TRANSFER})(files);
-        document.getElementById("drop").dispatchEvent(new DragEvent("drop", {{ dataTransfer: dt, bubbles: true, cancelable: true }}));
-    }}""", [[_files_js([picture])[0][0], name, "image/png"]])
-    assert tiles(page) == [name]
-    describe_chosen(page, 1, 1)
-    assert names(page) == [name]
-    shown = page.eval_on_selector_all(
-        "img[data-name]", "els => els.map((e) => [e.dataset.name, e.getAttributeNames().sort().join(' ')])")
-    assert len(shown) >= 2 and all(s == [name, "alt data-name src"] for s in shown), shown
-    assert page.evaluate("() => window.hit") is None

@@ -19,18 +19,9 @@
   [hidden] { display:none !important; }
   button { font:inherit; color:inherit; }
 
-  /* The top bar: the name, and the Text and Voice switches. */
+  /* The top bar: the name. */
   .top { height:var(--top); display:flex; align-items:center; gap:8px; padding:0 24px; border-bottom:1px solid var(--line); }
   .brand { font-weight:700; margin-right:auto; }
-  .bar { display:flex; align-items:center; gap:8px; }
-  .switch, .stop { padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:transparent;
-                   cursor:pointer; min-height:44px; }
-  .switch { min-width:72px; }
-  .switch[aria-pressed=true] { border:2px solid var(--accent); font-weight:600; }
-  .switch[aria-pressed=true]::before { content:"✓ "; }
-  .stop { border-color:var(--no); color:var(--no); font-weight:600; }
-  #notice { font-size:13px; }
-  #notice:empty { display:none; }
 
   .screen { height:calc(100% - var(--top)); }
   .go, .plain { padding:11px 28px; border-radius:8px; cursor:pointer; min-height:44px; }
@@ -42,12 +33,6 @@
   .err { color:var(--no); }
   .muted { color:var(--muted); }
 
-  /* 1. Start */
-  /* Auto margins centre the content, and give way to scrolling when it's taller than the screen. */
-  #start { display:flex; flex-direction:column; align-items:center; padding:24px; text-align:center; overflow-y:auto; }
-  #start .sub { margin:0 0 20px; }
-  #start > :first-child { margin-top:auto; }
-  #start > :last-child { margin-bottom:auto; }
   .drop { width:560px; max-width:100%; padding:40px 32px 40px; border:2px dashed var(--muted); border-radius:16px;
           background:var(--card); display:flex; flex-direction:column; align-items:center; gap:6px; }
   .drop.over { border-color:var(--pick); }
@@ -55,13 +40,7 @@
   .drop .hint { font-size:15px; max-width:500px; }
   .or { display:flex; align-items:center; gap:12px; color:var(--muted); width:280px; }
   .or::before, .or::after { content:""; flex:1; border-top:1px solid var(--line); }
-  .know { margin:20px 0 0; color:var(--muted); display:flex; align-items:center; gap:12px; }
-  .know .plain { color:var(--text); }
 
-  /* 2. Pictures chosen */
-  /* Auto margins centre the content, and give way to scrolling when it's taller than the screen. */
-  #pick { display:flex; padding:24px; overflow-y:auto; }
-  #pick .chosen { margin:auto; }
   .chosen { width:640px; max-width:100%; }
   .tiles { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:16px; }
   .tile { position:relative; width:205px; height:160px; border-radius:10px; overflow:hidden; background:var(--card);
@@ -70,17 +49,9 @@
   .tile .name { padding:8px; font-size:13px; word-break:break-all; text-align:center; }
   .tile .remove { position:absolute; top:6px; right:6px; width:44px; height:44px; border-radius:50%;
                   border:1px solid var(--muted); background:var(--bg); font-size:20px; cursor:pointer; }
-  .tile.add { border:2px dashed var(--muted); background:transparent; cursor:pointer; }
-  #pick .drop { width:100%; padding:12px 24px; gap:2px; margin-bottom:16px; text-align:center; }
   .note { margin:0 0 12px; }
-  .where { border:0; padding:0; margin:0 0 16px; }
-  .where legend { padding:0; margin-bottom:8px; }
-  .options { display:flex; gap:12px; }
-  .option { flex:1; display:flex; align-items:center; gap:10px; padding:14px 16px; border:1px solid var(--line);
-            border-radius:8px; cursor:pointer; }
-  .option input { width:20px; height:20px; margin:0; accent-color:var(--pick); }
   .actions { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
-  .actions :is(#describe, #remember) { margin-left:auto; }
+  .actions #remember { margin-left:auto; }
 
   /* Adding a known person */
   #known { display:flex; align-items:center; justify-content:center; padding:24px; overflow-y:auto; }
@@ -97,7 +68,7 @@
   .tile .result.no { color:var(--no); }
   .known-message { margin:0 0 16px; }
 
-  /* 3–5. Messages, the collection, and the story ideas beside them */
+  /* The chat: messages, the message box, and the story ideas beside them */
   #chat { display:flex; }
   .talk { flex:1; min-width:0; display:flex; flex-direction:column; }
   #chat.with-ideas .talk { flex:0 0 600px; border-right:1px solid var(--line); }
@@ -110,6 +81,7 @@
   .sent img { width:100%; height:100%; object-fit:cover; }
   .sent .name { padding:8px; font-size:13px; word-break:break-all; }
   .bubble { align-self:flex-start; max-width:556px; padding:10px 18px; border-radius:18px 18px 18px 4px; background:var(--bubble); }
+  #replies > .bubble { width:fit-content; margin-bottom:10px; }  /* the app's own messages, outside a picture's reply */
   .bubble p { margin:0; }
   .bubble p + p { margin-top:8px; }
   .reason { font-size:13px; }
@@ -122,15 +94,33 @@
   .chip .pct { margin-left:4px; }
   .row { display:flex; gap:8px; align-items:stretch; }
   .row select { padding:0 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
-  .shelf { border-top:1px solid var(--line); padding:12px 0; }
-  .shelf .column { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-  #shelf { display:contents; }
-  .thumb { width:72px; height:48px; border-radius:8px; overflow:hidden; background:var(--card); display:flex;
-           align-items:center; justify-content:center; font-size:11px; }
-  .thumb img { width:100%; height:100%; object-fit:cover; }
-  .shelf .drop { flex:0 0 100%; width:auto; padding:12px 24px; gap:2px; text-align:center; }
-  :is(#pick, .shelf) .drop-title { font-size:15px; }
-  :is(#pick, .shelf) .drop .hint { font-size:13px; }
+
+  /* The message box: pictures added, Describe images, +, and Voice. */
+  .composer { border-top:1px solid var(--line); padding:12px 0; }
+  .composer .column { display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
+  .composer .note { margin:0; }
+  .tray { display:flex; align-items:center; gap:8px; }
+  .tray .tiles { gap:8px; margin:0; }
+  .tray .tile { width:120px; height:88px; }
+  .pill { padding:8px 14px; min-height:44px; border:1px solid var(--muted); border-radius:999px; background:transparent;
+          cursor:pointer; }
+  .pill:disabled { opacity:.45; cursor:default; }
+  .box { width:100%; display:flex; align-items:center; gap:8px; }
+  .add { position:relative; }
+  .plus { width:44px; height:44px; border:1px solid var(--line); border-radius:8px; background:transparent;
+          font-size:22px; line-height:1; cursor:pointer; }
+  .menu { position:absolute; left:0; bottom:calc(100% + 8px); min-width:220px; padding:4px; display:flex;
+          flex-direction:column; border:1px solid var(--line); border-radius:12px; background:var(--card); z-index:1; }
+  .menu button { display:flex; align-items:center; gap:12px; min-height:44px; padding:8px 16px; border:0;
+                 border-radius:8px; background:transparent; text-align:left; white-space:nowrap; cursor:pointer; }
+  .menu button:hover:not(:disabled) { background:var(--bubble); }
+  .menu button:disabled { opacity:.45; cursor:default; }
+  .voice { margin-left:auto; min-width:44px; height:44px; padding:0 10px; display:inline-flex; align-items:center;
+           justify-content:center; gap:6px; border:0; border-radius:8px; background:transparent; font-weight:600;
+           cursor:pointer; }
+  .voice.on { padding:0 16px; background:var(--bubble); }
+  /* Keyboard focus on the chat's controls. */
+  :is(.plus, .menu button, .voice, .pill, .remove):focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
 
   .ideas { flex:1; min-width:0; display:flex; flex-direction:column; padding:0 32px; }
   .tabs { display:flex; border-bottom:1px solid var(--line); }
@@ -149,9 +139,6 @@
   .brainstorm ul { margin:4px 0 8px; padding-left:18px; }
   .brainstorm p { margin:4px 0 8px; }
 
-  /* With Text off, the words are hidden, but not errors, what the app is doing, or the choices. */
-  .no-text :is(.say, .brainstorm, .story, .tag):not(.thinking, .err) { display:none; }
-  .no-text .bubble:not(:has(.thinking:not([hidden]), .err)) { display:none; }
   /* What the app is doing before its next sentence, e.g. "Letting it sink in…". */
   .thinking { color:var(--muted); animation:pulse 1.4s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity:.35; } }
@@ -160,58 +147,9 @@
 <body>
 <header class="top">
   <span class="brand">Image Recognizer</span>
-  {% if speaks %}
-  <div class="bar" id="bar">
-    <div class="err" id="notice" role="status"></div>
-    <button type="button" class="stop" id="stop" hidden>Stop talking</button>
-    <button type="button" class="switch" id="text" aria-pressed="true">Text</button>
-    <button type="button" class="switch" id="voice" aria-pressed="false">Voice</button>
-  </div>
-  {% endif %}
 </header>
 
 <input type="file" id="file" accept="image/*" multiple hidden>
-
-<section class="screen" id="start">
-  <p class="sub">Upload or paste one or more images and get a short description of each.</p>
-  <div class="drop" id="drop">
-    <svg width="28" height="36" viewBox="0 0 28 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".7">
-      <rect x="3" y="4" width="22" height="30" rx="4"/><path d="M9 2h10M9 14h10M9 20h10M9 26h6" stroke-linecap="round"/>
-    </svg>
-    <div class="drop-title">Paste or drop your pictures here</div>
-    <div class="hint">Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.</div>
-    <div class="or">or</div>
-    <button type="button" class="go" id="choose">Choose Files</button>
-  </div>
-  <p class="know">Want me to know someone by name?
-    <button type="button" class="plain" id="know-from-start">Add a known person</button></p>
-</section>
-
-<section class="screen" id="pick" hidden>
-  <div class="chosen">
-    <div class="tiles" id="tiles"></div>
-    <p class="note" id="too-many" role="status" hidden>You can add up to 5 pictures at a time.</p>
-    <div class="drop" id="pick-drop">
-      <div class="drop-title">Paste or drop your pictures here</div>
-      <div class="hint">Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.</div>
-    </div>
-    <fieldset class="where" id="where" hidden>
-      <legend>Where should these pictures go?</legend>
-      <div class="options">
-        <label class="option"><input type="radio" name="where" value="add" id="add-to" autocomplete="off" checked> Add to collection</label>
-        <label class="option"><input type="radio" name="where" value="new" id="start-new" autocomplete="off"> Start a new collection</label>
-      </div>
-    </fieldset>
-    <div class="actions">
-      <button type="button" class="plain" id="back">Back</button>
-      <span id="count"></span>
-      <button type="button" class="go" id="describe">Describe images</button>
-    </div>
-    {% if speaks %}
-    <div class="hint" id="voice-hint">The voice comes out of the computer this app runs on.</div>
-    {% endif %}
-  </div>
-</section>
 
 <section class="screen" id="known" hidden>
   <div class="chosen">
@@ -239,17 +177,40 @@
   </div>
 </section>
 
-<section class="screen" id="chat" hidden>
+<section class="screen" id="chat">
   <div class="talk">
-    <div class="messages" id="messages"><div class="column" id="replies" aria-live="polite"></div></div>
-    <div class="shelf"><div class="column">
-      <div id="shelf"></div>
-      <div class="drop" id="shelf-drop">
-        <div class="drop-title">Paste or drop your pictures here</div>
-        <div class="hint">Copy a picture and press Ctrl+V (Cmd+V on a Mac), or drag pictures onto this box.</div>
+    <div class="messages" id="messages"><div class="column" id="replies" aria-live="polite">
+      <div class="bubble"><p class="say">Hi, I'm Image Recognizer. Show me a picture and I'll tell you what I see and how it
+        makes me feel. Paste one, drop it here, or add one with the + button, then press Describe images.</p></div>
+    </div></div>
+    <div class="composer"><div class="column">
+      <div class="tray" id="tray" hidden>
+        <div class="tiles" id="tiles"></div>
+        <span class="hint" id="count"></span>
       </div>
-      <button type="button" class="plain" id="add-pictures">+ Add pictures</button>
-      <button type="button" class="plain" id="know-from-chat">Add a known person</button>
+      <p class="note" id="too-many" role="status" hidden>You can add up to 5 pictures at a time.</p>
+      <button type="button" class="pill" id="describe" hidden>Describe images</button>
+      <div class="box">
+        <div class="add">
+          <div class="menu" id="add-menu" role="menu" aria-label="Add" hidden>
+            <button type="button" role="menuitem" id="add-pictures">
+              <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor"
+                   stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3M10 13V3M6 7l4-4 4 4"/></svg>
+              Add pictures</button>
+            <button type="button" role="menuitem" id="know">Add a known person</button>
+          </div>
+          <button type="button" class="plus" id="add" aria-haspopup="menu" aria-expanded="false"
+                  aria-controls="add-menu">+</button>
+        </div>
+        {% if speaks %}
+        <button type="button" class="voice" id="voice" aria-label="Voice">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round"><path d="M3 8v4M7 5v10M10 3v14M13 6v8M17 8v4"/></svg>
+          <span class="word" hidden>Stop</span>
+        </button>
+        {% endif %}
+      </div>
     </div></div>
   </div>
   <aside class="ideas" id="ideas" hidden>
@@ -276,49 +237,28 @@ const MAX_UPLOAD = {{ max_upload }};  // bytes the server takes per picture
 const TOO_BIG = `That file is too large (${Math.round(MAX_UPLOAD / 1024 / 1024)}MB max).`;  // as the server says it
 const CANT_SEE = "I can't recognize this picture, so it won't inspire a story.";
 
-// ---- Text and Voice ----
-// How the app tells the user things, either or both, switched at any time.
-// Text shows or hides the words. Voice says them through the speaker of the
-// computer the app runs on (not this device's): switched on, it says what
-// comes next (nothing from before); switched off, it stops mid-word. The
-// switches are only on the page when that computer has a speaker; without
-// them (null), everything is text.
-let text = $("text"), voice = $("voice");
+// ---- Voice ----
+// The app's words always show. With Voice on, it also says them through the
+// speaker of the computer the app runs on (not this device's): switched on, it
+// says what comes next (nothing from before); switched off, with Stop, it
+// stops mid-word. The button is only on the page when that computer has a
+// speaker; without it (null), nothing is said.
+let voice = $("voice");
 const MAX_SPOKEN = {{ max_spoken }};  // characters the app says per request
-let stopped = false;  // by "Stop talking": nothing more is said until the user asks for something
-let talking = false;  // the speaker is, as far as we know
-let turn = 0;         // goes up at each stop: what was to be said before it isn't
-let news = 0;         // goes up when we speak or stop, so an older answer to "is it talking?" is ignored
-let watching = false;
-
-const isOn = (button) => button?.getAttribute("aria-pressed") === "true";
-const textOn = () => !text || isOn(text);
-
-function notify(message) {
-  if ($("notice")) $("notice").textContent = message;
-}
-
-function switchText(on) {
-  text?.setAttribute("aria-pressed", on);
-  document.body.classList.toggle("no-text", !textOn());
-}
+let voiceOn = false;
+let turn = 0;  // goes up at each stop: what was to be said before it isn't
 
 function switchVoice(on) {
-  voice.setAttribute("aria-pressed", on);
-  if (on) stopped = false; else hush();
-  showButtons();
-}
-
-// With both off, the user would get no answer, so they're asked to pick first.
-function canAnswer() {
-  const can = textOn() || isOn(voice);
-  notify(can ? "" : "Turn on Text or Voice first.");
-  return can;
+  voiceOn = on;
+  voice.classList.toggle("on", on);
+  voice.setAttribute("aria-label", on ? "Stop" : "Voice");
+  voice.querySelector(".word").hidden = !on;
+  if (!on) hush();
 }
 
 // Words already on the page, said too if Voice is on.
 function say(texts) {
-  if (isOn(voice) && !stopped) pieces(texts).forEach(sayAloud);
+  if (voiceOn) pieces(texts).forEach(sayAloud);
 }
 
 // `texts` as one, cut into pieces short enough to say, between sentences if possible.
@@ -335,77 +275,59 @@ function pieces(texts) {
   return rest ? [...cut, rest] : cut;
 }
 
-// Ask the app whether it's still talking until it isn't: only it knows when the sound ends.
-async function watch() {
-  if (watching || !voice) return;
-  watching = true;
-  do {
-    const before = news;
-    let now = false;  // if the app can't be reached, there's nothing to stop
-    try { now = (await (await fetch("/speaking")).json()).speaking === true; } catch {}
-    if (before === news) { talking = now; showButtons(); }
-    if (talking) await sleep(400);
-  } while (talking);
-  watching = false;
-}
-
 // Requests to speak and stop go one at a time, so things are said in order
 // and nothing sent before a stop arrives after it.
 let line = Promise.resolve();
 const inLine = (job) => (line = line.then(job).catch(() => {}));
 
-// Say `words` after what's already being said. If they can't be, they're there
-// to read instead, and what was to follow them isn't said either.
+// Say `words` after what's already being said. If they can't be, what was to
+// follow them isn't said either, and the chat says why (never out loud).
 function sayAloud(words) {
   const mine = turn;
   inLine(async () => {
     if (mine !== turn) return;
-    let reason = "";
     try {
       const { aloud } = await post("/speak", { text: words });
-      if (aloud) {
-        news++;
-        if (mine === turn) { talking = true; showButtons(); }
-        watch();
-        return;
-      }
+      if (aloud) return;
       noVoice();
+      showError("I couldn't say that out loud.", false);
     } catch (err) {
       if (mine !== turn) return;
       turn++;
-      reason = ` ${err.message}`;
+      showError(`I couldn't say that out loud. ${err.message}`, false);
     }
-    switchText(true);
-    notify(`I couldn't say that out loud, so it's in text.${reason}`);
   });
 }
 
 function hush() {
   turn++;
-  // If this fails, it's still talking, and "Stop talking" is still there.
   inLine(async () => {
     try {
       await post("/hush", {});
-      news++; talking = false;
     } catch (err) {
-      notify(`I couldn't stop talking. ${err.message}`);
+      showError(`I couldn't stop talking. ${err.message}`);
     }
-    showButtons();
   });
 }
 
 // The app turns out to have no voice, so it isn't offered any more.
 function noVoice() {
-  turn++; talking = false;
-  for (const id of ["text", "voice", "stop", "voice-hint"]) $(id)?.remove();
-  text = voice = null;
-  showButtons();
+  turn++;
+  voiceOn = false;
+  voice?.remove();
+  voice = null;
 }
 
-if (voice) {
-  text.onclick = () => { notify(""); switchText(!isOn(text)); };
-  voice.onclick = () => { notify(""); switchVoice(!isOn(voice)); };
-  $("stop").onclick = () => { notify(""); stopped = true; hush(); };
+if (voice) voice.onclick = () => switchVoice(!voiceOn);
+
+// An error, as an app message in the chat, said too if Voice is on and `aloud`.
+function showError(message, aloud = true) {
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.innerHTML = `<p class="err">${esc(message)}</p>`;
+  $("replies").append(bubble);
+  follow();
+  if (aloud) say([message]);
 }
 
 // ---- Talking to the server ----
@@ -617,18 +539,15 @@ class Collection {
     this.busy = false;  // describing: no more pictures, no brainstorming, idea writing waits
   }
 
-  async describe(pictures, fresh) {
+  async describe(pictures) {
     if (this.busy) return;
     this.busy = true;  // before anything else, so a second click does nothing
-    if (fresh) this.clear();
     showButtons();
     try {
       for (const picture of pictures) {
         const reply = new Reply(picture, this.replies.length + 1);
         this.replies.push(reply);
         $("replies").append(reply.el);
-        $("shelf").insertAdjacentHTML("beforeend",
-          `<div class="thumb">${pictureHtml(picture, `Picture ${this.replies.length}`)}</div>`);
         following = true;
         this.choose(reply);  // its choices show as they arrive
         follow();
@@ -651,14 +570,6 @@ class Collection {
     else storyRow.remove();
     showButtons();
   }
-
-  clear() {
-    for (const reply of this.replies) URL.revokeObjectURL(reply.picture.url);
-    this.replies = [];
-    storyRow.remove();
-    $("replies").innerHTML = "";
-    $("shelf").innerHTML = "";
-  }
 }
 
 // ---- Story ideas, in tabs beside the messages ----
@@ -666,7 +577,7 @@ class Collection {
 // show up one by one. An idea the writer can't manage (422) is swapped for a
 // spare rather than asked again; one that still isn't written keeps its tab,
 // with the reason.
-// Brainstorming again, or a new collection, cancels the run in progress.
+// Brainstorming again cancels the run in progress.
 class Ideas {
   constructor() {
     this.run = 0;
@@ -688,12 +599,11 @@ class Ideas {
   }
 
   async brainstorm(reply, mood, genre, count) {
-    if (collection.busy || !reply || !canAnswer()) return;
-    if (this.said && talking) hush();  // about the last ideas
+    if (collection.busy || !reply) return;
+    if (this.said && voiceOn) hush();  // about the last ideas
     this.clear();
     const run = this.run, live = () => run === this.run;
     this.said = false;
-    stopped = false;
     this.running = true; this.reply = reply;
     this.status("Brainstorming…");
     $("ideas").hidden = false;
@@ -824,24 +734,36 @@ storyRow.querySelector("#story-go").onclick = () => {
 };
 
 function showButtons() {
-  if ($("stop")) $("stop").hidden = !talking;
-  $("add-pictures").disabled = collection.busy;
+  $("add-pictures").disabled = $("describe").disabled = collection.busy;
   const go = storyRow.querySelector("#story-go");
   const theseIdeas = ideas.reply && ideas.reply === collection.newestOk();
   go.disabled = collection.busy || (ideas.running && theseIdeas);
   go.textContent = ideas.running && theseIdeas ? ideas.progress
     : theseIdeas ? "Brainstorm again" : "Brainstorm story ideas";
   // One feature at a time: no teaching while pictures are described or ideas written.
-  for (const id of ["know-from-start", "know-from-chat"]) $(id).disabled = collection.busy || ideas.running;
+  $("know").disabled = collection.busy || ideas.running;
 }
 
-// ---- Screens and choosing pictures ----
+// ---- Screens, the + menu, and pictures in the message box ----
 
 function showScreen(name) {
-  for (const id of ["start", "pick", "chat", "known"]) $(id).hidden = id !== name;
+  for (const id of ["chat", "known"]) $(id).hidden = id !== name;
 }
 
-let picked = [];  // { file, url, id } for each picture chosen, before describing them; id is a promise
+const addMenu = $("add-menu");
+function openMenu(open) {
+  addMenu.hidden = !open;
+  $("add").setAttribute("aria-expanded", open);
+}
+$("add").onclick = () => openMenu(addMenu.hidden);
+document.addEventListener("click", (e) => { if (!e.target.closest(".add")) openMenu(false); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || addMenu.hidden) return;
+  openMenu(false);
+  $("add").focus();
+});
+
+let picked = [];  // { file, url, id } for each picture added, before describing them; id is a promise
 
 function addPictures(files) {
   files = [...files];
@@ -850,64 +772,47 @@ function addPictures(files) {
   picked.push(...files.slice(0, Math.max(room, 0)).map((file) =>
     ({ file, url: URL.createObjectURL(file), id: pictureId(file) })));
   $("too-many").hidden = files.length <= room;
-  showPicker();
+  showTray();
 }
 
-function showPicker() {
+// The pictures added, each with its remove button, and Describe images only while there are some.
+function showTray() {
   const n = picked.length;
   $("tiles").innerHTML = picked.map((picture, i) =>
     `<div class="tile">${pictureHtml(picture, `Picture ${i + 1}`)}`
     + `<button type="button" class="remove" data-remove="${i}" aria-label="Remove picture ${i + 1}">✕</button></div>`
-  ).join("") + (n < MAX_PICKED ? `<button type="button" class="tile add" id="add-more">+ Add more</button>` : "");
+  ).join("");
   $("tiles").querySelectorAll("[data-remove]").forEach((button) => button.onclick = () => {
     URL.revokeObjectURL(picked.splice(Number(button.dataset.remove), 1)[0].url);
     $("too-many").hidden = true;
-    showPicker();
+    showTray();
   });
-  if ($("add-more")) $("add-more").onclick = () => $("file").click();
-  $("where").hidden = !collection.replies.length;  // the first time, there's nothing to add to
   $("count").textContent = `${n} picture${n === 1 ? "" : "s"} chosen · up to ${MAX_PICKED} at a time`;
-  $("describe").disabled = !n;
-  showScreen("pick");
+  $("tray").hidden = $("describe").hidden = !n;
 }
 
-// Leave without the pictures: back to the collection, or the start the first time.
-function back() {
-  for (const { url } of picked) URL.revokeObjectURL(url);
-  picked = [];
-  $("too-many").hidden = true;
-  $("add-to").checked = true;
-  showScreen(collection.replies.length ? "chat" : "start");
-}
-
-function describePicked() {
-  if (collection.busy || !picked.length || !canAnswer()) return;
-  const fresh = !collection.replies.length || $("start-new").checked;
+// Describe the pictures added, below the replies already in the chat.
+function describeTray() {
+  if (collection.busy || !picked.length) return;
   const pictures = picked;
   picked = [];
   $("too-many").hidden = true;
-  $("add-to").checked = true;
-  if (talking || isOn(voice)) hush();  // about the last pictures
-  stopped = false;
-  if (fresh) ideas.clear();
-  showScreen("chat");
-  collection.describe(pictures, fresh);
+  if (voiceOn) hush();  // about the last pictures
+  showTray();
+  collection.describe(pictures);
 }
 
 // ---- Adding a known person ----
 // A name and up to MAX_PICKED photos of their face, sent together. The answer
-// is only ever shown on this screen, never said or put in the notice: Text and
-// Voice don't touch it.
+// is only ever shown on this screen, never said: Voice doesn't touch it.
 const known = {
   photos: [],          // { file, url, result } for each photo; result is the server's answer for it
   state: "choosing",   // then "remembering", and "remembered" or "failed"
   name: "",            // as sent
-  from: "start",       // the screen Back returns to
 };
 
 function startKnown() {
   if (collection.busy || ideas.running) return;
-  known.from = $("chat").hidden ? "start" : "chat";
   clearKnown();
   showScreen("known");
   $("known-name").focus();
@@ -1012,10 +917,10 @@ async function rememberPerson() {
   showKnown();
 }
 
-$("know-from-start").onclick = $("know-from-chat").onclick = startKnown;
+$("know").onclick = () => { openMenu(false); startKnown(); };
 $("known-name").oninput = showRemember;
 $("choose-photos").onclick = () => $("file").click();
-$("known-back").onclick = () => { clearKnown(); showScreen(known.from); };
+$("known-back").onclick = () => { clearKnown(); showScreen("chat"); };
 $("remember").onclick = () => {
   if (known.state !== "remembered") return rememberPerson();
   clearKnown();
@@ -1026,11 +931,9 @@ $("remember").onclick = () => {
 const knownShown = () => !$("known").hidden;
 const addFiles = (files) => (knownShown() ? addPhotos(files) : addPictures(files));
 
-$("choose").onclick = () => $("file").click();
-$("add-pictures").onclick = () => { if (!collection.busy) $("file").click(); };
+$("add-pictures").onclick = () => { openMenu(false); if (!collection.busy) $("file").click(); };
 $("file").onchange = () => { addFiles($("file").files); $("file").value = ""; };
-$("back").onclick = back;
-$("describe").onclick = describePicked;
+$("describe").onclick = describeTray;
 
 // Paste pictures from the clipboard (e.g. a screenshot) anywhere on the page.
 document.addEventListener("paste", (e) => {
@@ -1043,24 +946,23 @@ document.addEventListener("paste", (e) => {
   addFiles(files);
 });
 
-// Drop pictures anywhere; the box on the screen shown shows where.
+// Drop pictures anywhere; on the known person's screen, its box shows where.
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
-const DROP_BOXES = ["drop", "pick-drop", "shelf-drop", "photo-drop"];
+const photoDrop = $("photo-drop");
 document.addEventListener("dragover", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();  // or the browser opens the file instead of this page
-  for (const id of DROP_BOXES) $(id).classList.toggle("over", $(id).contains(e.target));
+  photoDrop.classList.toggle("over", photoDrop.contains(e.target));
 });
-document.addEventListener("dragleave", () => DROP_BOXES.forEach((id) => $(id).classList.remove("over")));
+document.addEventListener("dragleave", () => photoDrop.classList.remove("over"));
 document.addEventListener("drop", (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  DROP_BOXES.forEach((id) => $(id).classList.remove("over"));
+  photoDrop.classList.remove("over");
   addFiles(e.dataTransfer.files);
 });
 
 showButtons();
-watch();  // it may still be talking from before the page was loaded
 </script>
 </body>
 </html>

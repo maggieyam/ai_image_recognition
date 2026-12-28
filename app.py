@@ -10,6 +10,9 @@ from senses import eye
 
 # Bound on the description the page sends back, to keep prompts small.
 MAX_DESCRIPTION = 2000  # detailed descriptions run to about 700 characters
+# Characters in a typed message: about 250 tokens, so the prompt and reply fit
+# the language model's 2048-token context.
+MAX_MESSAGE = 1000
 MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anything longer
 MAX_UPLOAD = 16 * 1024 * 1024  # bytes per request; the page never sends a bigger file
 MAX_PICKED = 5  # photos of a known person taught at a time, as the page lets you pick
@@ -38,7 +41,8 @@ brain = Brain(
 def index():
     # The page only offers Text and Voice to choose from when there's a mouth to speak with.
     response = app.make_response(render_template(
-        "index.html", speaks=brain.mouth is not None, max_spoken=MAX_SPOKEN, max_upload=MAX_UPLOAD
+        "index.html", speaks=brain.mouth is not None, max_spoken=MAX_SPOKEN, max_upload=MAX_UPLOAD,
+        max_message=MAX_MESSAGE,
     ))
     # Always fetch the current page: a cached copy talks to the server in an
     # outdated way after an update.
@@ -180,6 +184,25 @@ def story_write():
     if seed is None:
         return jsonify(error="Couldn't write this story."), 422
     return jsonify(story=seed)
+
+
+@app.post("/chat")
+def chat():
+    """
+    The app's reply to a message the user typed: {"text": "..."}, only this
+    message, as replies only point to what the app can do. Answers
+    {"reply": "..."}; 503 if a story keeps the language model too long.
+    """
+    text = (request.get_json(silent=True) or {}).get("text")
+    if not isinstance(text, str) or not text.strip():
+        return jsonify(error="Type a message first."), 400
+    if len(text) > MAX_MESSAGE:
+        return jsonify(error=f"A message can be up to {MAX_MESSAGE} characters."), 400
+    try:
+        reply = brain.answer(text.strip())
+    except Busy:
+        return jsonify(error="I'm busy writing a story. Try again in a minute."), 503
+    return jsonify(reply=reply)
 
 
 @app.post("/known-people")

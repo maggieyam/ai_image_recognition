@@ -17,6 +17,7 @@ class FakeBrain:
         self.mouth, self.voice, self.said_aloud, self.hushed = mouth, voice, [], 0
         self.language_model = language_model
         self.taught, self.memory_fails = [], False
+        self.asked, self.chat_busy = [], False
 
     def remember_person(self, name, images):
         if self.memory_fails:
@@ -30,6 +31,12 @@ class FakeBrain:
         if self.fails:
             raise RuntimeError("a model crashed")
         yield {"saw": "I saw a grey cat."}
+
+    def answer(self, text):
+        if self.chat_busy:
+            raise Busy
+        self.asked.append(text)
+        return "I describe pictures: add one with the + button."
 
     def plan_stories(self, image, description, mood, count, genre=None):
         ideas = [{"genre": genre or "comedy", "characters": f"friends {n}"} for n in range(2 * count)]
@@ -174,6 +181,33 @@ def test_the_page_is_told_when_the_brain_is_busy_with_another_story(web):
     sent = {"description": "A grey cat.", "mood": "cozy", "idea": IDEA}
     busy = web.app.test_client().post("/story/write", json=sent)
     assert busy.status_code == 503 and "busy" in busy.get_json()["error"]
+
+
+def test_a_typed_message_is_answered_by_the_brain(web):
+    answered = web.app.test_client().post("/chat", json={"text": " Can you write me a poem? "})
+    assert answered.status_code == 200
+    assert answered.get_json() == {"reply": "I describe pictures: add one with the + button."}
+    assert web.brain.asked == ["Can you write me a poem?"]
+
+
+def test_a_message_of_1000_characters_is_answered(web):
+    answered = web.app.test_client().post("/chat", json={"text": "a" * 1000})
+    assert answered.status_code == 200 and web.brain.asked == ["a" * 1000]
+
+
+@pytest.mark.parametrize("sent", [None, {}, {"text": None}, {"text": 7}, {"text": ""}, {"text": "   "},
+                                  {"text": "a" * 1001}])
+def test_an_empty_or_too_long_message_is_refused_with_its_reason_and_never_reaches_the_brain(web, sent):
+    refused = web.app.test_client().post("/chat", json=sent)
+    assert refused.status_code == 400 and refused.get_json()["error"]
+    assert web.brain.asked == []
+
+
+def test_a_message_the_language_model_is_too_busy_for_is_told_so_not_as_the_story_writer(web):
+    web.brain.chat_busy = True
+    busy = web.app.test_client().post("/chat", json={"text": "Hello"})
+    assert busy.status_code == 503 and busy.get_json()["error"]
+    assert "story writer" not in busy.get_json()["error"]
 
 
 def test_without_a_speaker_the_app_has_no_mouth_and_everything_is_in_text(web):

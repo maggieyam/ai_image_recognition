@@ -6,10 +6,10 @@
 <title>Image Recognizer</title>
 <style>
   :root { --bg:#fff; --card:#f5f5f5; --bubble:#eee; --text:#1c1f24; --muted:#6b7280; --line:#d0d4da; --accent:#222;
-          --pick:#3b5bdb; --no:#c92a2a; --top:61px; }
+          --pick:#3b5bdb; --no:#c92a2a; --mine:#6741d9; --on-mine:#fff; --top:61px; }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#14161a; --card:#1d2026; --bubble:#262a31; --text:#e8eaed; --muted:#9aa1ad; --line:#2f343d; --accent:#e8eaed;
-            --pick:#748ffc; --no:#ff8787; }
+            --pick:#748ffc; --no:#ff8787; --mine:#9775fa; --on-mine:#14161a; }
   }
   * { box-sizing: border-box; }
   html, body { height:100%; }
@@ -82,6 +82,8 @@
   .sent .name { padding:8px; font-size:13px; word-break:break-all; }
   .bubble { align-self:flex-start; max-width:556px; padding:10px 18px; border-radius:18px 18px 18px 4px; background:var(--bubble); }
   #replies > .bubble { width:fit-content; margin-bottom:10px; }  /* the app's own messages, outside a picture's reply */
+  .mine { width:fit-content; max-width:556px; margin:0 0 10px auto; padding:10px 18px; border-radius:18px 18px 4px 18px;
+          background:var(--mine); color:var(--on-mine); white-space:pre-wrap; overflow-wrap:anywhere; }  /* your messages */
   .bubble p { margin:0; }
   .bubble p + p { margin-top:8px; }
   .reason { font-size:13px; }
@@ -95,7 +97,7 @@
   .row { display:flex; gap:8px; align-items:stretch; }
   .row select { padding:0 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--text); font:inherit; }
 
-  /* The message box: pictures added, Describe images, +, and Voice. */
+  /* The message box: pictures added, Describe images, +, the message field, Voice and Send. */
   .composer { border-top:1px solid var(--line); padding:12px 0; }
   .composer .column { display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
   .composer .note { margin:0; }
@@ -105,7 +107,10 @@
   .pill { padding:8px 14px; min-height:44px; border:1px solid var(--muted); border-radius:999px; background:transparent;
           cursor:pointer; }
   .pill:disabled { opacity:.45; cursor:default; }
-  .box { width:100%; display:flex; align-items:center; gap:8px; }
+  .box { width:100%; display:flex; align-items:center; gap:8px; margin:0; }
+  .field { flex:1; min-width:0; height:44px; padding:0 12px; border:1px solid var(--muted); border-radius:8px;
+           background:var(--bg); color:var(--text); font:inherit; }
+  .box .go { padding:11px 24px; }
   .add { position:relative; }
   .plus { width:44px; height:44px; border:1px solid var(--line); border-radius:8px; background:transparent;
           font-size:22px; line-height:1; cursor:pointer; }
@@ -115,12 +120,12 @@
                  border-radius:8px; background:transparent; text-align:left; white-space:nowrap; cursor:pointer; }
   .menu button:hover:not(:disabled) { background:var(--bubble); }
   .menu button:disabled { opacity:.45; cursor:default; }
-  .voice { margin-left:auto; min-width:44px; height:44px; padding:0 10px; display:inline-flex; align-items:center;
+  .voice { min-width:44px; height:44px; padding:0 10px; display:inline-flex; align-items:center;
            justify-content:center; gap:6px; border:0; border-radius:8px; background:transparent; font-weight:600;
            cursor:pointer; }
   .voice.on { padding:0 16px; background:var(--bubble); }
   /* Keyboard focus on the chat's controls. */
-  :is(.plus, .menu button, .voice, .pill, .remove):focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
+  :is(.plus, .menu button, .field, .voice, .box .go, .pill, .remove):focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
 
   .ideas { flex:1; min-width:0; display:flex; flex-direction:column; padding:0 32px; }
   .tabs { display:flex; border-bottom:1px solid var(--line); }
@@ -190,7 +195,7 @@
       </div>
       <p class="note" id="too-many" role="status" hidden>You can add up to 5 pictures at a time.</p>
       <button type="button" class="pill" id="describe" hidden>Describe images</button>
-      <div class="box">
+      <form class="box" id="message-form">
         <div class="add">
           <div class="menu" id="add-menu" role="menu" aria-label="Add" hidden>
             <button type="button" role="menuitem" id="add-pictures">
@@ -203,6 +208,8 @@
           <button type="button" class="plus" id="add" aria-haspopup="menu" aria-expanded="false"
                   aria-controls="add-menu">+</button>
         </div>
+        <input type="text" class="field" id="message" placeholder="Type a message" aria-label="Message"
+               maxlength="{{ max_message }}" autocomplete="off">
         {% if speaks %}
         <button type="button" class="voice" id="voice" aria-label="Voice">
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor"
@@ -210,7 +217,8 @@
           <span class="word" hidden>Stop</span>
         </button>
         {% endif %}
-      </div>
+        <button type="submit" class="go">Send</button>
+      </form>
     </div></div>
   </div>
   <aside class="ideas" id="ideas" hidden>
@@ -569,6 +577,32 @@ class Collection {
     if (reply?.ok) reply.el.querySelector(".slot").append(storyRow);
     else storyRow.remove();
     showButtons();
+  }
+}
+
+// ---- Typed messages ----
+// Yours shows at once, on the right; the app's reply follows it, said too if
+// Voice is on. Each message is answered on its own.
+async function sendMessage() {
+  const text = $("message").value.trim();
+  if (!text) return;
+  $("message").value = "";
+  const mine = document.createElement("div");
+  mine.className = "mine";
+  mine.textContent = text;
+  $("replies").append(mine);
+  following = true;
+  follow();
+  try {
+    const { reply } = await post("/chat", { text });
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.innerHTML = `<p class="say">${esc(reply)}</p>`;
+    $("replies").append(bubble);
+    follow();
+    say([reply]);
+  } catch (err) {
+    showError(`I couldn't answer that. ${err.message}`);
   }
 }
 
@@ -934,6 +968,7 @@ const addFiles = (files) => (knownShown() ? addPhotos(files) : addPictures(files
 $("add-pictures").onclick = () => { openMenu(false); if (!collection.busy) $("file").click(); };
 $("file").onchange = () => { addFiles($("file").files); $("file").value = ""; };
 $("describe").onclick = describeTray;
+$("message-form").onsubmit = (e) => { e.preventDefault(); sendMessage(); };
 
 // Paste pictures from the clipboard (e.g. a screenshot) anywhere on the page.
 document.addEventListener("paste", (e) => {

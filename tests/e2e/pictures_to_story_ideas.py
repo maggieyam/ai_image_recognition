@@ -1,6 +1,6 @@
 """
-End-to-end tests for describing pictures in the chat, in headless Chrome at
-1280 px.
+End-to-end tests for the chat, where typed messages are answered and pictures
+are described, in headless Chrome at 1280 px.
 
 - The real test uses the real page, server and models, and watches what the
   page asks to say out loud and to stop (nothing comes out of the speaker).
@@ -51,6 +51,7 @@ def real(test):
     return pytest.mark.real(pytest.mark.skipif(len(PICTURES) < 2, reason=f"needs 2 pictures in {FOLDER}")(test))
 
 
+ANSWER_SECONDS = 120  # a real answer takes a few seconds; more when the language model is cold
 PICTURE_SECONDS = 180  # a real reply on a laptop takes about 15 s; more when the models are cold
 VIEWPORT = {"width": 1280, "height": 800}
 
@@ -140,7 +141,8 @@ class FakeServer:
 
         self.page = page
         self.html = jinja2.Environment(loader=jinja2.FileSystemLoader(REPO / "web")).get_template("index.html").render(
-            speaks=True, max_spoken=_app_constant("MAX_SPOKEN"), max_upload=_app_constant("MAX_UPLOAD"))
+            speaks=True, max_spoken=_app_constant("MAX_SPOKEN"), max_upload=_app_constant("MAX_UPLOAD"),
+            max_message=_app_constant("MAX_MESSAGE"))
         self.replies = self.writes = 0
         self.failing = {}  # characters -> (status, error) for ideas that can't be written
         self.said = []     # what the page asked to say out loud
@@ -277,17 +279,32 @@ def said(texts):
 # ---- Core test: real ----
 
 @real
-def test_e1_pictures_added_in_the_chat_are_described_in_order_and_said_with_voice_on(forget, page, speaker):
+def test_e1_a_typed_message_is_answered_and_pictures_added_in_the_chat_are_described_in_order_and_said_with_voice_on(
+    forget, page, speaker
+):
     first, second = PICTURES[:2]
     forget([first, second])
 
-    # Open: the app's one message, none of yours; + and Voice, and no Text switch.
-    assert page.locator("#replies .bubble").count() == 1 and page.locator("#replies .sent").count() == 0
-    assert page.get_by_role("button", name="+", exact=True).is_visible()
-    assert page.get_by_role("button", name="Voice", exact=True).is_visible()
+    # Open: the app's one message, none of yours; +, Voice and Send, and no Text switch.
+    app_messages, mine = page.locator("#replies > .bubble"), page.locator("#replies .mine")
+    assert app_messages.count() == 1 and mine.count() == 0 and page.locator("#replies .sent").count() == 0
+    for button in ("+", "Voice", "Send"):
+        assert page.get_by_role("button", name=button, exact=True).is_visible()
     assert page.get_by_role("button", name="Text", exact=True).count() == 0
     describe = page.get_by_role("button", name="Describe images")
     assert not describe.is_visible()
+
+    # Type a message and Send: it shows on the right, then 1 app reply on the left.
+    page.get_by_role("textbox", name="Message").fill("Can you write me a poem?")
+    page.get_by_role("button", name="Send", exact=True).click()
+    assert mine.count() == 1 and mine.inner_text() == "Can you write me a poem?"
+    page.wait_for_function("() => document.querySelectorAll('#replies > .bubble').length === 2",
+                           timeout=ANSWER_SECONDS * 1000)
+    answer = app_messages.nth(1)
+    assert answer.locator(".err").count() == 0 and answer.inner_text().strip()
+    message, reply = mine.bounding_box(), answer.bounding_box()
+    assert message["x"] + message["width"] > reply["x"] + reply["width"] and reply["x"] < message["x"]
+    assert reply["y"] > message["y"]
 
     # + ▸ Add pictures, choose P1; paste P2: both in the message box, and Describe images shows.
     page.get_by_role("button", name="+", exact=True).click()

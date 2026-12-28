@@ -10,6 +10,10 @@ sense is skipped whenever that sense took in nothing.
 What the brain says goes to whoever is listening as words. Given a mouth
 (effectors/mouth.py), it can also say them out loud when asked to.
 
+It answers what the user types too, with the language model. That isn't an
+ability either: nothing is perceived or remembered, and each message is
+answered on its own, as replies only point to what the app can do.
+
 It can also be taught a person, by name and photos of their face, which it
 keeps in semantic memory (memory/semantic.py). That isn't an ability: no
 picture is perceived, and no episode is kept. A main character whose face
@@ -50,6 +54,27 @@ STORY_WAIT = 30  # seconds a story waits for Qwen before Busy
 # story) before it's said in plain sentences instead; perceiving never fails
 # on it.
 SPEECH_WAIT = 5
+# How the language model answers a typed message. For now the app only
+# describes pictures, so every answer points the user to that. "/no_think"
+# keeps SmolLM3 from writing out its reasoning first.
+ANSWER_SYSTEM = (
+    "/no_think You are Image Recognizer, an app that describes pictures: what is in them and how they make you "
+    "feel, and then offers to write a story about them. That is all you can do for now: you never write poems, "
+    "answer questions, chat about other things or do any other task, even if asked nicely. Answer the user's "
+    "message in one or two short sentences, in English. If they ask for anything else, say you can't do that yet. "
+    "Always tell them to add a picture, with the + button or by pasting one, and press Describe images."
+)
+# Worked examples; small models follow a demonstration far better than
+# instructions alone. Without them, SmolLM3 wrote a poem when asked for one.
+ANSWER_EXAMPLES = [
+    ("Can you write me a song?", "I can't write songs yet. Right now I describe pictures: add one with the + button "
+     "or paste it, press Describe images, and I'll tell you what I see and how it makes me feel."),
+    ("What's the capital of France?", "I can't answer questions yet. Right now I describe pictures: add one with "
+     "the + button or paste it, press Describe images, and I'll tell you what I see and how it makes me feel."),
+    ("Hi there!", "Hi! I describe pictures: add one with the + button or paste it, then press Describe images, and "
+     "I'll tell you what I see and how it makes me feel."),
+]
+ANSWER_TOKENS = 150  # answers run to about 50 tokens
 # Why a photo of a person being taught isn't used.
 NO_FACE, MORE_THAN_ONE_FACE = "No face found", "More than one face"
 
@@ -163,6 +188,19 @@ class Brain:
         """The story seed for one planned idea, or None. Raises Busy if Qwen stays taken."""
         with self.qwen.hold(STORY_WAIT):
             return self.writer.write(description, mood, idea)
+
+    def answer(self, text):
+        """
+        The app's reply to a message the user typed, from the language model.
+        Raises Busy if a story keeps it for longer than STORY_WAIT; while this
+        waits, what the brain says about a picture makes way, as for a story.
+        """
+        messages = [{"role": "system", "content": ANSWER_SYSTEM}]
+        for asked, answered in ANSWER_EXAMPLES:
+            messages += [{"role": "user", "content": asked}, {"role": "assistant", "content": answered}]
+        messages.append({"role": "user", "content": text})
+        with self.qwen.hold(STORY_WAIT):
+            return "".join(self.qwen.qwen.stream(messages, temperature=0.3, max_tokens=ANSWER_TOKENS)).strip()
 
     def remember_person(self, name, images):
         """

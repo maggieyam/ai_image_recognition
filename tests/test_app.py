@@ -197,7 +197,7 @@ def test_on_a_machine_with_a_speaker_the_page_offers_it(monkeypatch):
     try:
         assert app.brain.mouth == "a mouth" and app.brain.voice == "piper"  # the voice asked for with VOICE
         page = app.app.test_client().get("/").get_data(as_text=True)
-        assert 'id="text" aria-pressed="true"' in page and 'id="voice" aria-pressed="false"' in page
+        assert 'id="voice"' in page and 'id="text"' not in page  # Voice only: the words always show
         assert f"MAX_SPOKEN = {app.MAX_SPOKEN};" in page  # so it can split what's longer
     finally:
         sys.modules.pop("app", None)

@@ -1,12 +1,14 @@
 """
-End-to-end tests for the chat, where typed messages are answered and pictures
-are described, in headless Chrome at 1280 px.
+End-to-end tests for the chat, where typed messages are answered, what you say
+becomes your typed message and pictures are described, in headless Chrome at
+1280 px.
 
 - The real test uses the real page, server and models, and watches what the
   page asks to say out loud and to stop (nothing comes out of the speaker).
 - The mocked ones mock the server with Playwright's routes: the page is
-  rendered from web/index.html, and /analyze, /story/*, /speak, /speaking and
-  /hush answer from this file. They need no models and no pictures from data/.
+  rendered from web/index.html, and /analyze, /story/*, /speak, /speaking,
+  /hush and /listen answer from this file, and the microphone is a tone the
+  test switches on and off. They need no models and no pictures from data/.
 
 Not part of the default `pytest` run (the file name doesn't start with
 "test_"). Run the mocked ones anywhere, as CI does on every PR push:
@@ -146,6 +148,9 @@ class FakeServer:
         self.replies = self.writes = 0
         self.failing = {}  # characters -> (status, error) for ideas that can't be written
         self.said = []     # what the page asked to say out loud
+        self.speaking = False  # whether the app is saying something out loud
+        self.phrases = 0   # phrases the page sent to be turned into text
+        self.noise = False  # whether those phrases are noise, with no words in them
         page.route(f"{self.ORIGIN}/**", self.answer)
         page.goto(f"{self.ORIGIN}/")
 
@@ -172,7 +177,10 @@ class FakeServer:
             self.said.append(json.loads(route.request.post_data)["text"])
             return route.fulfill(json={"aloud": True})
         if path == "/speaking":
-            return route.fulfill(json={"speaking": False})
+            return route.fulfill(json={"speaking": self.speaking})
+        if path == "/listen":
+            self.phrases += 1
+            return route.fulfill(json={"text": "" if self.noise else f"Phrase {self.phrases}."})
         if path == "/hush":
             return route.fulfill(status=204)
         return route.fulfill(status=404, json={"error": "Not found."})
@@ -205,6 +213,50 @@ def fake(browser):
     server = FakeServer(page)
     yield server
     page.context.close()
+
+
+# A microphone that hears only a tone, silent until its loudness is set.
+MICROPHONE = """navigator.mediaDevices.getUserMedia = async () => {
+    const context = new AudioContext(), tone = context.createOscillator(), out = context.createMediaStreamDestination();
+    const loudness = context.createGain();
+    loudness.gain.value = 0;
+    tone.connect(loudness).connect(out);
+    tone.start();
+    window.microphone = { context, loudness: loudness.gain };
+    return out.stream;
+}"""
+
+
+class Microphone:
+    def __init__(self, page):
+        self.page = page
+        page.evaluate(MICROPHONE)
+
+    def hear(self, sound, seconds):
+        """Hear a sound, or silence, for `seconds` by the microphone's own clock."""
+        until = self.page.evaluate("""([loudness, seconds]) => {
+            microphone.loudness.value = loudness;
+            return microphone.context.currentTime + seconds;
+        }""", [0.5 if sound else 0, seconds])
+        self.page.wait_for_function("(until) => microphone.context.currentTime >= until", arg=until)
+
+
+@pytest.fixture
+def microphone(fake):
+    return Microphone(fake.page)
+
+
+def press_talk(page, on):
+    """Press Talk, and wait until the microphone is on or off."""
+    talk = page.get_by_role("button", name="Talk", exact=True)
+    talk.click()
+    page.wait_for_function("(on) => document.getElementById('talk').ariaPressed === on", arg=str(on).lower())
+    if on:
+        page.wait_for_function("() => window.microphone")
+
+
+def wait_for_message(page, text):
+    page.wait_for_function("(text) => document.getElementById('message').value === text", arg=text)
 
 
 # ---- Ways in ----
@@ -341,3 +393,75 @@ def test_the_start_screen_shows_the_app_name_once_in_the_top_bar(fake):
     page = fake.page
     assert page.get_by_text("Image Recognizer", exact=True).count() == 1
     assert page.locator(".top").get_by_text("Image Recognizer", exact=True).is_visible()
+
+
+def test_what_the_app_says_out_loud_isnt_typed_into_the_message_and_what_you_say_after_it_is(fake, microphone):
+    page = fake.page
+    fake.speaking = True
+    press_talk(page, on=True)
+    microphone.hear(True, 1)
+    microphone.hear(False, 1)  # longer than the pause that ends a phrase
+    assert fake.phrases == 0
+    assert page.get_by_role("textbox", name="Message").input_value() == ""
+    assert page.locator("#replies .err").count() == 0
+
+    fake.speaking = False
+    page.wait_for_event("response", lambda r: r.url.endswith("/speaking") and not r.json()["speaking"])
+    microphone.hear(True, 1)
+    microphone.hear(False, 1)
+    wait_for_message(page, "Phrase 1.")
+
+
+def test_a_short_word_said_right_after_the_app_stops_speaking_is_typed(fake, microphone):
+    page = fake.page
+    fake.speaking = True
+    press_talk(page, on=True)
+    microphone.hear(False, 1)
+    fake.speaking = False
+    page.wait_for_event("response", lambda r: r.url.endswith("/speaking") and not r.json()["speaking"])
+    microphone.hear(True, 0.3)
+    microphone.hear(False, 1)  # longer than the pause that ends a phrase
+    wait_for_message(page, "Phrase 1.")
+
+
+def test_what_you_say_just_before_the_app_starts_speaking_is_typed_while_it_speaks(fake, microphone):
+    page = fake.page
+    press_talk(page, on=True)
+    microphone.hear(True, 1)
+    fake.speaking = True
+    microphone.hear(True, 1)
+    wait_for_message(page, "Phrase 1.")
+
+
+def test_pressing_talk_again_types_the_phrase_still_being_said(fake, microphone):
+    page = fake.page
+    press_talk(page, on=True)
+    microphone.hear(True, 1)
+    press_talk(page, on=False)
+    wait_for_message(page, "Phrase 1.")
+
+
+def test_noise_is_ignored_without_an_error_and_clear_speech_after_it_is_typed(fake, microphone):
+    page = fake.page
+    fake.noise = True
+    press_talk(page, on=True)
+    with page.expect_response("**/listen"):
+        microphone.hear(True, 1)
+        microphone.hear(False, 1)  # longer than the pause that ends a phrase
+    fake.noise = False
+    microphone.hear(True, 1)
+    microphone.hear(False, 1)
+    wait_for_message(page, "Phrase 2.")
+    assert page.locator("#replies .err").count() == 0
+
+
+@pytest.mark.parametrize("failure", ["the server can't be reached", "the speech model fails"])
+def test_a_phrase_that_cant_be_turned_into_text_shows_an_error(fake, microphone, failure):
+    page = fake.page
+    page.route("**/listen", lambda route: route.abort() if failure == "the server can't be reached"
+               else route.fulfill(status=500, json={"error": "Something went wrong on the server."}))
+    press_talk(page, on=True)
+    microphone.hear(True, 1)
+    microphone.hear(False, 1)  # longer than the pause that ends a phrase
+    page.locator("#replies .err", has_text="I couldn't turn what you said into text.").wait_for()
+    assert page.get_by_role("textbox", name="Message").input_value() == ""

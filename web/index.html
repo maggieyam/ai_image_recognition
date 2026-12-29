@@ -634,6 +634,10 @@ async function answer(text) {
 // /listen in order, one at a time, and its words are added to the message
 // field. Pressing Talk again sends the last phrase. It stops by itself only
 // once the field holds as much as a message can.
+// What the microphone hears while the app speaks out loud is dropped: it comes
+// from the computer's speaker, not this page, so the browser's echo
+// cancellation leaves it in. (Chrome's echoCancellation: "all", for sound from
+// outside the page too, still let some through.)
 const MAX_MESSAGE = {{ max_message }};  // characters in a message
 const RATE = 16000;    // samples a second, as /listen takes them
 const FRAME = 320;     // samples whose loudness is measured together: 20 ms
@@ -641,17 +645,19 @@ const PAUSE = 0.5;     // seconds of quiet that end a phrase
 const LONGEST = 3;     // seconds a phrase can last
 const LEAD = 0.3;      // seconds kept from before the first sound, so its start isn't cut
 const QUIET = 0.01;    // loudness (root mean square, of 1) below which it's quiet
+const ASK = 200;       // milliseconds between asking whether the app is speaking
 const RECORDER = `registerProcessor("recorder", class extends AudioWorkletProcessor {
   process([input]) { if (input[0]) this.port.postMessage(input[0].slice()); return true; }
 });`;
 
-let listening = null;  // while recording: { stream, context, phrase, loudness, voiced, quiet }
+let listening = null;  // while recording: { stream, context, unsorted, phrase, loudness, voiced, quiet, pending }
 let hearing = Promise.resolve();  // phrases go to /listen one at a time, in order
 
 async function startTalking() {
   const talk = $("talk");
   talk.setAttribute("aria-pressed", "true");
-  const recording = { phrase: [], loudness: [], voiced: false, quiet: 0, pending: [] };
+  // unsorted: samples that may still turn out to be the app's own words
+  const recording = { unsorted: [], phrase: [], loudness: [], voiced: false, quiet: 0, pending: [], send: true };
   listening = recording;
   try {
     recording.stream = await navigator.mediaDevices.getUserMedia({
@@ -663,8 +669,9 @@ async function startTalking() {
     URL.revokeObjectURL(url);
     if (listening !== recording) return stopStream(recording);
     const node = new AudioWorkletNode(recording.context, "recorder");
-    node.port.onmessage = ({ data }) => { if (listening === recording) hearSamples(recording, data); };
+    node.port.onmessage = ({ data }) => { if (listening === recording) recording.unsorted.push(...data); };
     recording.context.createMediaStreamSource(recording.stream).connect(node);
+    hearUser(recording);
   } catch (err) {
     if (listening === recording) stopTalking(false);
     stopStream(recording);
@@ -677,13 +684,37 @@ function stopStream(recording) {
   recording.context?.close();
 }
 
+// Until recording stops, pass on what the microphone hears, except while the
+// app speaks. Samples wait in `unsorted` until the app is known to have been
+// silent both before and after them.
+async function hearUser(recording) {
+  let spoke = true;  // not known yet, so as if it was
+  for (;;) {
+    const stopped = listening !== recording;
+    if (stopped && !recording.send) return;
+    const heard = recording.unsorted.length;  // before asking
+    const speaking = await appSpeaking();
+    if (speaking) endPhrase(recording, recording.loudness.length);  // what you said before it spoke
+    if (speaking || spoke) recording.unsorted = [];
+    else hearSamples(recording, recording.unsorted.splice(0, heard));
+    spoke = speaking;
+    if (stopped) return endPhrase(recording, recording.loudness.length);
+    await sleep(ASK);
+  }
+}
+
+// If the server can't be asked, no: sending it the phrase then shows the error.
+async function appSpeaking() {
+  try { return (await (await fetch("/speaking")).json()).speaking; } catch { return false; }
+}
+
 // Stop recording; with `send`, the phrase still being said goes to /listen too.
 function stopTalking(send = true) {
   const recording = listening;
   if (!recording) return;
   listening = null;
   $("talk").setAttribute("aria-pressed", "false");
-  if (send) endPhrase(recording, recording.loudness.length);
+  recording.send = send;  // by hearUser, once it knows whose words the last ones are
   stopStream(recording);
 }
 
@@ -742,7 +773,7 @@ async function addWords(audio) {
       const form = new FormData();
       form.append("audio", audio, "phrase.wav");
       const { text } = await post("/listen", form);
-      if (!text) return;  // no speech in it, such as noise
+      if (!text) return;  // no words in it, such as noise
       const before = field.value.trimEnd();
       field.value = (before ? `${before} ${text}` : text).slice(0, MAX_MESSAGE);
     } catch (err) {

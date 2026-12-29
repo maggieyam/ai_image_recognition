@@ -460,8 +460,8 @@ def test_a_phrase_heard_comes_back_as_its_words_and_nothing_is_perceived_or_reme
     assert list(tmp_path.iterdir()) == []  # no episode
 
 
-def test_a_phrase_with_no_speech_comes_back_as_nothing_without_running_parakeet(tmp_path):
+def test_a_phrase_with_no_speech_comes_back_as_empty_text_without_running_parakeet(tmp_path):
     brain = brain_with(faces=[], episodes=tmp_path)
     brain.parakeet, brain.vad = FakeParakeet("Describe my picture."), FakeVad(speech=False)
-    assert brain.hear([0.0] * 16000, 16000) is None
+    assert brain.hear([0.0] * 16000, 16000) == ""
     assert brain.parakeet.heard == []

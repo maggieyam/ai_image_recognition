@@ -231,11 +231,11 @@ class Brain:
     def hear(self, samples, rate):
         """
         The words said in one phrase (mono samples from -1 to 1, `rate` a
-        second), as text; None if it has no speech in it, such as noise, which
-        Parakeet then never reads.
+        second), as text; "" if no words were heard. A phrase with no speech in
+        it, such as noise, is never read by Parakeet.
         """
         if not self.vad.has_speech(samples, rate):
-            return None
+            return ""
         return self.parakeet.transcribe(samples, rate).strip()
 
     def remember_person(self, name, images):

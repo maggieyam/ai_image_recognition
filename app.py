@@ -191,7 +191,8 @@ def chat():
     """
     The app's reply to a message the user typed: {"text": "..."}, only this
     message, as replies only point to what the app can do. Answers
-    {"reply": "..."}; 503 if a story keeps the language model too long.
+    {"reply": "..."}; 422 if the language model gives no reply, 503 if a story
+    keeps it too long.
     """
     text = (request.get_json(silent=True) or {}).get("text")
     if not isinstance(text, str) or not text.strip():
@@ -202,6 +203,8 @@ def chat():
         reply = brain.answer(text.strip())
     except Busy:
         return jsonify(error="I'm busy writing a story. Try again in a minute."), 503
+    if not reply:
+        return jsonify(error="I had no reply. Please try again."), 422
     return jsonify(reply=reply)
 
 

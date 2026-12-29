@@ -582,8 +582,10 @@ class Collection {
 
 // ---- Typed messages ----
 // Yours shows at once, on the right; the app's reply follows it, said too if
-// Voice is on. Each message is answered on its own.
-async function sendMessage() {
+// Voice is on. Each message is answered on its own, and sent only once the
+// one before it has its reply, so replies stay in order.
+let answering = Promise.resolve();
+function sendMessage() {
   const text = $("message").value.trim();
   if (!text) return;
   $("message").value = "";
@@ -593,6 +595,10 @@ async function sendMessage() {
   $("replies").append(mine);
   following = true;
   follow();
+  answering = answering.then(() => answer(text));
+}
+
+async function answer(text) {
   try {
     const { reply } = await post("/chat", { text });
     const bubble = document.createElement("div");

@@ -17,7 +17,7 @@ class FakeBrain:
         self.mouth, self.voice, self.said_aloud, self.hushed = mouth, voice, [], 0
         self.language_model = language_model
         self.taught, self.memory_fails = [], False
-        self.asked, self.chat_busy = [], False
+        self.asked, self.chat_busy, self.reply = [], False, "I describe pictures: add one with the + button."
 
     def remember_person(self, name, images):
         if self.memory_fails:
@@ -36,7 +36,7 @@ class FakeBrain:
         if self.chat_busy:
             raise Busy
         self.asked.append(text)
-        return "I describe pictures: add one with the + button."
+        return self.reply
 
     def plan_stories(self, image, description, mood, count, genre=None):
         ideas = [{"genre": genre or "comedy", "characters": f"friends {n}"} for n in range(2 * count)]
@@ -208,6 +208,12 @@ def test_a_message_the_language_model_is_too_busy_for_is_told_so_not_as_the_stor
     busy = web.app.test_client().post("/chat", json={"text": "Hello"})
     assert busy.status_code == 503 and busy.get_json()["error"]
     assert "story writer" not in busy.get_json()["error"]
+
+
+def test_a_message_the_language_model_gives_no_reply_to_is_an_error_not_an_empty_reply(web):
+    web.brain.reply = ""
+    failed = web.app.test_client().post("/chat", json={"text": "Hello"})
+    assert failed.status_code == 422 and failed.get_json()["error"]
 
 
 def test_without_a_speaker_the_app_has_no_mouth_and_everything_is_in_text(web):

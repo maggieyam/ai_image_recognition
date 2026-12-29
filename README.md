@@ -4,7 +4,7 @@ Find out what's in a picture. Upload images or paste a screenshot, and get a sho
 
 ## How to use
 
-The page is a chat. It opens with a message saying what the app can do.
+The page is a chat. It opens with a message saying what the app can do. Type a message and press **Send** (or Enter), and the app answers; for now it only points you to describing pictures.
 
 1. Paste or drop pictures anywhere on the page, or press **+** and **Add pictures**. Up to 5 at a time sit in the message box: remove any you don't want.
 2. Press **Describe images**. Each picture gets its own reply in the chat, in order, a part at a time: what it saw, how the people in the picture look (if there are any), how the picture makes it feel, with its top three moods, and an offer to write you a story. On a laptop the first part takes about 15 seconds. A picture it has described before gets the same reply at once, not a part at a time, unless the people it knows have changed since. Pictures you describe later are added below. Reloading the page clears everything.

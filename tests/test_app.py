@@ -262,16 +262,19 @@ def test_no_audio_an_unreadable_wav_or_a_phrase_over_5_seconds_is_refused_and_ne
     assert web.brain.heard == []
 
 
-def test_a_phrase_with_no_speech_in_it_comes_back_as_empty_text(web):
-    web.brain.words = None  # the brain found no speech
+def test_a_phrase_with_no_words_in_it_comes_back_as_empty_text_not_an_error(web):
+    web.brain.words = ""
     heard = listen(web, recording(1))
     assert heard.status_code == 200 and heard.get_json() == {"text": ""}
 
 
-def test_a_phrase_with_speech_but_no_words_heard_is_an_error_not_empty_text(web):
-    web.brain.words = ""
+def test_a_speech_model_that_fails_is_an_error_not_empty_text(web, monkeypatch):
+    def fail(samples, rate):
+        raise RuntimeError("a model crashed")
+
+    monkeypatch.setattr(web.brain, "hear", fail)
     failed = listen(web, recording(1))
-    assert failed.status_code == 422 and failed.get_json()["error"]
+    assert failed.status_code == 500 and failed.get_json()["error"]
 
 
 def test_without_a_speaker_the_app_has_no_mouth_and_everything_is_in_text(web):

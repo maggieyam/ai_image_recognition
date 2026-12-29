@@ -124,8 +124,14 @@
            justify-content:center; gap:6px; border:0; border-radius:8px; background:transparent; font-weight:600;
            cursor:pointer; }
   .voice.on { padding:0 16px; background:var(--bubble); }
+  /* Talk, the microphone, and More, the arrow next to it. */
+  .mic, .more { height:44px; display:inline-flex; align-items:center; justify-content:center; border:0;
+                border-radius:8px; background:transparent; cursor:pointer; }
+  .mic { width:44px; }
+  .mic[aria-pressed=true] { background:var(--bubble); }  /* listening */
+  .more { width:24px; margin-left:-8px; color:var(--muted); }
   /* Keyboard focus on the chat's controls. */
-  :is(.plus, .menu button, .field, .voice, .box .go, .pill, .remove):focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
+  :is(.plus, .menu button, .field, .mic, .more, .voice, .box .go, .pill, .remove):focus-visible { outline:2px solid var(--pick); outline-offset:2px; }
 
   .ideas { flex:1; min-width:0; display:flex; flex-direction:column; padding:0 32px; }
   .tabs { display:flex; border-bottom:1px solid var(--line); }
@@ -210,6 +216,15 @@
         </div>
         <input type="text" class="field" id="message" placeholder="Type a message" aria-label="Message"
                maxlength="{{ max_message }}" autocomplete="off">
+        <button type="button" class="mic" id="talk" aria-label="Talk" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round"><rect x="7" y="2" width="6" height="10" rx="3"/>
+            <path d="M4 9a6 6 0 0 0 12 0M10 15v3"/></svg>
+        </button>
+        <button type="button" class="more" id="more" aria-label="More">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>
+        </button>
         {% if speaks %}
         <button type="button" class="voice" id="voice" aria-label="Voice">
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor"
@@ -611,6 +626,136 @@ async function answer(text) {
     showError(`I couldn't answer that. ${err.message}`);
   }
 }
+
+// ---- Talk: what you say becomes your typed message ----
+// The microphone is this device's. What it hears is cut into phrases by
+// loudness: a phrase ends after PAUSE seconds of quiet, or at its quietest
+// moment just before LONGEST seconds if you keep talking. Each goes to
+// /listen in order, one at a time, and its words are added to the message
+// field. Pressing Talk again sends the last phrase. It stops by itself only
+// once the field holds as much as a message can.
+const MAX_MESSAGE = {{ max_message }};  // characters in a message
+const RATE = 16000;    // samples a second, as /listen takes them
+const FRAME = 320;     // samples whose loudness is measured together: 20 ms
+const PAUSE = 0.5;     // seconds of quiet that end a phrase
+const LONGEST = 3;     // seconds a phrase can last
+const LEAD = 0.3;      // seconds kept from before the first sound, so its start isn't cut
+const QUIET = 0.01;    // loudness (root mean square, of 1) below which it's quiet
+const RECORDER = `registerProcessor("recorder", class extends AudioWorkletProcessor {
+  process([input]) { if (input[0]) this.port.postMessage(input[0].slice()); return true; }
+});`;
+
+let listening = null;  // while recording: { stream, context, phrase, loudness, voiced, quiet }
+let hearing = Promise.resolve();  // phrases go to /listen one at a time, in order
+
+async function startTalking() {
+  const talk = $("talk");
+  talk.setAttribute("aria-pressed", "true");
+  const recording = { phrase: [], loudness: [], voiced: false, quiet: 0, pending: [] };
+  listening = recording;
+  try {
+    recording.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (listening !== recording) return stopStream(recording);  // Talk was pressed again meanwhile
+    recording.context = new AudioContext({ sampleRate: RATE });
+    const url = URL.createObjectURL(new Blob([RECORDER], { type: "text/javascript" }));
+    await recording.context.audioWorklet.addModule(url);
+    URL.revokeObjectURL(url);
+    if (listening !== recording) return stopStream(recording);
+    const node = new AudioWorkletNode(recording.context, "recorder");
+    node.port.onmessage = ({ data }) => { if (listening === recording) hearSamples(recording, data); };
+    recording.context.createMediaStreamSource(recording.stream).connect(node);
+  } catch (err) {
+    if (listening === recording) stopTalking(false);
+    stopStream(recording);
+    showError(`I couldn't use the microphone. ${err.message}`);
+  }
+}
+
+function stopStream(recording) {
+  recording.stream?.getTracks().forEach((track) => track.stop());
+  recording.context?.close();
+}
+
+// Stop recording; with `send`, the phrase still being said goes to /listen too.
+function stopTalking(send = true) {
+  const recording = listening;
+  if (!recording) return;
+  listening = null;
+  $("talk").setAttribute("aria-pressed", "false");
+  if (send) endPhrase(recording, recording.loudness.length);
+  stopStream(recording);
+}
+
+// Samples from the microphone, cut into frames, and the frames into phrases.
+function hearSamples(recording, samples) {
+  recording.pending.push(...samples);
+  while (recording.pending.length >= FRAME) {
+    const frame = recording.pending.splice(0, FRAME);
+    const loudness = Math.sqrt(frame.reduce((sum, x) => sum + x * x, 0) / FRAME);
+    recording.phrase.push(frame); recording.loudness.push(loudness);
+    if (loudness >= QUIET) { recording.voiced = true; recording.quiet = 0; } else recording.quiet++;
+    const frames = recording.loudness.length;
+    if (!recording.voiced) {  // nothing said yet: keep only the moment before it starts
+      const lead = Math.round(LEAD * RATE / FRAME);
+      if (frames > lead) { recording.phrase.shift(); recording.loudness.shift(); }
+    } else if (recording.quiet * FRAME >= PAUSE * RATE) {
+      endPhrase(recording, frames);
+    } else if (frames * FRAME >= LONGEST * RATE) {
+      // Still talking: cut at the quietest moment in the phrase's last second.
+      const from = frames - Math.round(RATE / FRAME);
+      let cut = from;
+      for (let i = from; i < frames; i++) if (recording.loudness[i] < recording.loudness[cut]) cut = i;
+      endPhrase(recording, cut + 1);
+    }
+  }
+}
+
+// Send the phrase's first `frames` frames to /listen, if anything was said in
+// them, and keep the rest as the start of the next phrase.
+function endPhrase(recording, frames) {
+  const said = recording.phrase.splice(0, frames), loudness = recording.loudness.splice(0, frames);
+  recording.voiced = recording.loudness.some((l) => l >= QUIET);
+  recording.quiet = 0;
+  if (!loudness.some((l) => l >= QUIET)) return;
+  const audio = wav(said.flat());
+  hearing = hearing.then(() => addWords(audio));
+}
+
+// Samples from -1 to 1 as a 16 kHz mono 16-bit WAV.
+function wav(samples) {
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (at, words) => [...words].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVE");
+  text(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, samples.length * 2, true);
+  samples.forEach((x, i) => view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 0x7fff, true));
+  return new Blob([view], { type: "audio/wav" });
+}
+
+// A phrase's words, added to the message field. Once it's full, recording stops.
+async function addWords(audio) {
+  const field = $("message");
+  if (field.value.length < MAX_MESSAGE) {
+    try {
+      const form = new FormData();
+      form.append("audio", audio, "phrase.wav");
+      const { text } = await post("/listen", form);
+      if (!text) return;  // no speech in it, such as noise
+      const before = field.value.trimEnd();
+      field.value = (before ? `${before} ${text}` : text).slice(0, MAX_MESSAGE);
+    } catch (err) {
+      showError(`I couldn't turn what you said into text. ${err.message}`, false);
+      return;
+    }
+    if (field.value.length < MAX_MESSAGE) return;
+  } else if (!listening) return;  // already stopped, and said why
+  stopTalking(false);
+  showError("That's as long as a message can be.");
+}
+
+$("talk").onclick = () => (listening ? stopTalking() : startTalking());
 
 // ---- Story ideas, in tabs beside the messages ----
 // Plan first (brainstorm + pick), then write each picked idea in turn so they

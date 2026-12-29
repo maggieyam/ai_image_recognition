@@ -4,6 +4,7 @@ The code is laid out like the parts of a mind, so a new ability can be added wit
 
 ```
 senses/          eye.py                    takes in the picture; no model, no understanding
+                 ear.py                    takes in what the user said; no model, no understanding
 effectors/       mouth.py                  says things through the speaker; no model, no language
 brain/
   workspace.py                             what the brain has in mind about one picture

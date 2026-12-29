@@ -6,13 +6,16 @@ from flask import Flask, Response, jsonify, render_template, request, stream_wit
 
 from brain.brain import GENRES, MAX_IDEAS, MOODS, Brain, Busy
 from effectors import mouth
-from senses import eye
+from senses import ear, eye
 
 # Bound on the description the page sends back, to keep prompts small.
 MAX_DESCRIPTION = 2000  # detailed descriptions run to about 700 characters
 # Characters in a typed message: about 250 tokens, so the prompt and reply fit
 # the language model's 2048-token context.
 MAX_MESSAGE = 1000
+# Seconds in a phrase sent to /listen. A guard only: the page never sends one
+# longer than about 3 s.
+MAX_PHRASE = 5
 MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anything longer
 MAX_UPLOAD = 16 * 1024 * 1024  # bytes per request; the page never sends a bigger file
 MAX_PICKED = 5  # photos of a known person taught at a time, as the page lets you pick
@@ -206,6 +209,33 @@ def chat():
     if not reply:
         return jsonify(error="I had no reply. Please try again."), 422
     return jsonify(reply=reply)
+
+
+@app.post("/listen")
+def listen():
+    """
+    What the user said in one phrase ("audio": a 16 kHz mono 16-bit WAV, up
+    to MAX_PHRASE seconds), as text: {"text": "..."}. The page adds it to the
+    message being typed. {"text": ""} if it has no speech in it, such as
+    noise; 422 if it has speech but no words were heard.
+    """
+    upload = request.files.get("audio")
+    if not upload:
+        return jsonify(error="There's no recording to listen to."), 400
+    try:
+        samples = ear.hear(upload.stream)
+    except ear.Unreadable:
+        return jsonify(error="That recording isn't a 16 kHz mono 16-bit WAV."), 400
+    if not len(samples):
+        return jsonify(error="There's no recording to listen to."), 400
+    if len(samples) > MAX_PHRASE * ear.RATE:
+        return jsonify(error=f"A phrase can be up to {MAX_PHRASE} seconds."), 400
+    text = brain.hear(samples, ear.RATE)
+    if text is None:
+        return jsonify(text="")
+    if not text:
+        return jsonify(error="I didn't hear any words."), 422
+    return jsonify(text=text)
 
 
 @app.post("/known-people")

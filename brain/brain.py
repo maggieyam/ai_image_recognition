@@ -14,6 +14,11 @@ It answers what the user types too, with the language model. That isn't an
 ability either: nothing is perceived or remembered, and each message is
 answered on its own, as replies only point to what the app can do.
 
+It hears what the user says too, a phrase at a time, as text, with Parakeet,
+once Silero VAD finds speech in it.
+That isn't an ability either: it puts nothing on the workspace, so nothing is
+perceived, answered or remembered.
+
 It can also be taught a person, by name and photos of their face, which it
 keeps in semantic memory (memory/semantic.py). That isn't an ability: no
 picture is perceived, and no episode is kept. A main character whose face
@@ -32,8 +37,10 @@ from brain.networks.auraface import AuraFace
 from brain.networks.clip import Clip
 from brain.networks.face_emotion import FaceEmotion
 from brain.networks.florence import Florence
+from brain.networks.parakeet import Parakeet
 from brain.networks.qwen import Busy, Qwen, SharedQwen
 from brain.networks.scrfd import Scrfd
+from brain.networks.silero_vad import SileroVad
 from brain.networks.yunet import YuNet
 from brain.perception.faces import ReadFaces, face_vectors
 from brain.perception.sight import Sight
@@ -129,6 +136,7 @@ class Brain:
         self.writer = StoryWriter(qwen)
         self.episodes = EPISODES
         self.yunet, self.scrfd, self.auraface = YuNet(), Scrfd(), AuraFace()
+        self.parakeet, self.vad = Parakeet(), SileroVad()
         self.semantic = SEMANTIC
         self.abilities = build_abilities(
             florence, clip, self.yunet, self.scrfd, self.auraface, FaceEmotion(), self.semantic, self.episodes
@@ -219,6 +227,16 @@ class Brain:
         messages.append({"role": "user", "content": ANSWER_FRAME.format(text)})
         with self.qwen.hold(STORY_WAIT):
             return "".join(self.qwen.qwen.stream(messages, temperature=0.1, max_tokens=ANSWER_TOKENS)).strip()
+
+    def hear(self, samples, rate):
+        """
+        The words said in one phrase (mono samples from -1 to 1, `rate` a
+        second), as text; None if it has no speech in it, such as noise, which
+        Parakeet then never reads.
+        """
+        if not self.vad.has_speech(samples, rate):
+            return None
+        return self.parakeet.transcribe(samples, rate).strip()
 
     def remember_person(self, name, images):
         """

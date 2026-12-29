@@ -285,10 +285,10 @@ def test_e1_a_typed_message_is_answered_and_pictures_added_in_the_chat_are_descr
     first, second = PICTURES[:2]
     forget([first, second])
 
-    # Open: the app's one message, none of yours; +, Voice and Send, and no Text switch.
+    # Open: the app's one message, none of yours; +, Talk, More, Voice and Send, and no Text switch.
     app_messages, mine = page.locator("#replies > .bubble"), page.locator("#replies .mine")
     assert app_messages.count() == 1 and mine.count() == 0 and page.locator("#replies .sent").count() == 0
-    for button in ("+", "Voice", "Send"):
+    for button in ("+", "Talk", "More", "Voice", "Send"):
         assert page.get_by_role("button", name=button, exact=True).is_visible()
     assert page.get_by_role("button", name="Text", exact=True).count() == 0
     describe = page.get_by_role("button", name="Describe images")

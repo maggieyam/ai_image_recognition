@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+import wave
 
 import pytest
 from PIL import Image
@@ -18,6 +19,7 @@ class FakeBrain:
         self.language_model = language_model
         self.taught, self.memory_fails = [], False
         self.asked, self.chat_busy, self.reply = [], False, "I describe pictures: add one with the + button."
+        self.heard, self.words = [], "Describe my picture."
 
     def remember_person(self, name, images):
         if self.memory_fails:
@@ -37,6 +39,10 @@ class FakeBrain:
             raise Busy
         self.asked.append(text)
         return self.reply
+
+    def hear(self, samples, rate):
+        self.heard.append((samples, rate))
+        return self.words
 
     def plan_stories(self, image, description, mood, count, genre=None):
         ideas = [{"genre": genre or "comedy", "characters": f"friends {n}"} for n in range(2 * count)]
@@ -213,6 +219,52 @@ def test_a_message_the_language_model_is_too_busy_for_is_told_so_not_as_the_stor
 def test_a_message_the_language_model_gives_no_reply_to_is_an_error_not_an_empty_reply(web):
     web.brain.reply = ""
     failed = web.app.test_client().post("/chat", json={"text": "Hello"})
+    assert failed.status_code == 422 and failed.get_json()["error"]
+
+
+def recording(seconds, rate=16000):
+    file = io.BytesIO()
+    with wave.open(file, "wb") as sound:
+        sound.setnchannels(1)
+        sound.setsampwidth(2)
+        sound.setframerate(rate)
+        sound.writeframes(b"\x00\x01" * round(seconds * rate))
+    file.seek(0)
+    return file
+
+
+def listen(web, file):
+    data = {} if file is None else {"audio": (file, "phrase.wav")}
+    return web.app.test_client().post("/listen", data=data)
+
+
+def test_a_phrase_spoken_comes_back_as_its_words(web):
+    heard = listen(web, recording(2))
+    assert heard.status_code == 200 and heard.get_json() == {"text": "Describe my picture."}
+    ((samples, rate),) = web.brain.heard
+    assert rate == 16000 and len(samples) == 2 * 16000
+
+
+def test_a_phrase_of_5_seconds_is_heard(web):
+    assert listen(web, recording(5)).status_code == 200 and len(web.brain.heard) == 1
+
+
+@pytest.mark.parametrize("file", [
+    None,  # no audio
+    recording(0),  # a recording with no sound in it
+    io.BytesIO(b"not a recording"),
+    recording(1, rate=44100),  # not 16 kHz
+    recording(5 + 1 / 16000),  # longer than 5 s
+])
+def test_no_audio_an_unreadable_wav_or_a_phrase_over_5_seconds_is_refused_and_never_reaches_the_brain(web, file):
+    refused = listen(web, file)
+    assert refused.status_code == 400 and refused.get_json()["error"]
+    assert web.brain.heard == []
+
+
+def test_a_phrase_with_no_words_heard_is_an_error_not_empty_text(web):
+    web.brain.words = ""
+    failed = listen(web, recording(1))
     assert failed.status_code == 422 and failed.get_json()["error"]
 
 

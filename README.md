@@ -6,6 +6,8 @@ Find out what's in a picture. Upload images or paste a screenshot, and get a sho
 
 The page is a chat. It opens with a message saying what the app can do. Type a message and press **Send** (or Enter), and the app answers; for now it only points you to describing pictures.
 
+To speak your message instead, press **Talk**, the microphone next to the message field, and allow the browser to use the microphone. What you say is added to the field as you talk, a phrase at a time. Press Talk again to stop, then Send. It stops by itself once the message is 1000 characters long.
+
 1. Paste or drop pictures anywhere on the page, or press **+** and **Add pictures**. Up to 5 at a time sit in the message box: remove any you don't want.
 2. Press **Describe images**. Each picture gets its own reply in the chat, in order, a part at a time: what it saw, how the people in the picture look (if there are any), how the picture makes it feel, with its top three moods, and an offer to write you a story. On a laptop the first part takes about 15 seconds. A picture it has described before gets the same reply at once, not a part at a time, unless the people it knows have changed since. Pictures you describe later are added below. Reloading the page clears everything.
 3. Optionally pick a mood and a genre on the newest reply and click **Brainstorm story ideas** for 1–3 short story pitches, from the newest picture. They show in tabs beside the chat, each saying whether it's Waiting…, Writing…, Ready or Failed (with the reason). Expect about half a minute, plus 15–30 seconds per idea. Story ideas stay until you brainstorm again.
@@ -32,8 +34,8 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open http://127.0.0.1:8000. Installing compiles llama.cpp, which takes a few minutes, and the first run downloads about 2.6 GB of model weights.
-**It needs a GPU**: a Mac with Apple silicon, or an NVIDIA GPU with CUDA. Without one it stops as it starts and says why. Three small models are exceptions: YuNet and SCRFD always run on the CPU, and Piper does on a Mac. Intel Macs aren't supported.
+Open http://127.0.0.1:8000. Installing compiles llama.cpp, which takes a few minutes, and the first run downloads about 3.3 GB of model weights.
+**It needs a GPU**: a Mac with Apple silicon, or an NVIDIA GPU with CUDA. Without one it stops as it starts and says why. Four models are exceptions: YuNet, SCRFD and Parakeet always run on the CPU, and Piper does on a Mac. Intel Macs aren't supported.
 
 Use Python 3.10, which is also what JetPack 6 has. ONNX Runtime has no build for Python 3.15 yet.
 
@@ -80,6 +82,7 @@ On Linux, speaking out loud needs PortAudio: `sudo apt install libportaudio2`.
 | Finding the main characters' faces | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) | `brain/perception/faces.py` |
 | Reading each face | [EmotiEffLib](https://github.com/sb-ai-lab/EmotiEffLib) | `brain/networks/face_emotion.py` |
 | Putting it into words, and story ideas | [SmolLM3-3B](https://huggingface.co/ggml-org/SmolLM3-3B-GGUF), 4-bit, on [llama.cpp](https://github.com/abetlen/llama-cpp-python) | `brain/language/speech.py`, `brain/imagination/story.py` |
+| Turning what you say into text | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | `brain/networks/parakeet.py`, `senses/ear.py` |
 | Speaking out loud | [Piper](https://github.com/OHF-Voice/piper1-gpl), in a voice trained on public-domain [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) | `brain/networks/piper.py`, `effectors/mouth.py` |
 
 The language model never sees the picture: it only words what the other models found. Story ideas are brainstormed from Florence-2's description, checked against the picture with CLIP, then written one at a time.

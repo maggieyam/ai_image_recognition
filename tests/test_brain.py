@@ -441,10 +441,27 @@ class FakeParakeet:
         return self.words
 
 
+class FakeVad:
+    """Finds speech in every phrase, or in none."""
+
+    def __init__(self, speech):
+        self.speech = speech
+
+    def has_speech(self, samples, rate):
+        return self.speech
+
+
 def test_a_phrase_heard_comes_back_as_its_words_and_nothing_is_perceived_or_remembered(tmp_path):
     brain = brain_with(faces=[], episodes=tmp_path)
-    brain.parakeet = FakeParakeet(" Describe my picture. ")
+    brain.parakeet, brain.vad = FakeParakeet(" Describe my picture. "), FakeVad(speech=True)
     samples = [0.0] * 16000
     assert brain.hear(samples, 16000) == "Describe my picture."
     assert brain.parakeet.heard == [(samples, 16000)]
     assert list(tmp_path.iterdir()) == []  # no episode
+
+
+def test_a_phrase_with_no_speech_comes_back_as_nothing_without_running_parakeet(tmp_path):
+    brain = brain_with(faces=[], episodes=tmp_path)
+    brain.parakeet, brain.vad = FakeParakeet("Describe my picture."), FakeVad(speech=False)
+    assert brain.hear([0.0] * 16000, 16000) is None
+    assert brain.parakeet.heard == []

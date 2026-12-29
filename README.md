@@ -35,7 +35,7 @@ python app.py
 ```
 
 Open http://127.0.0.1:8000. Installing compiles llama.cpp, which takes a few minutes, and the first run downloads about 3.3 GB of model weights.
-**It needs a GPU**: a Mac with Apple silicon, or an NVIDIA GPU with CUDA. Without one it stops as it starts and says why. Four models are exceptions: YuNet, SCRFD and Parakeet always run on the CPU, and Piper does on a Mac. Intel Macs aren't supported.
+**It needs a GPU**: a Mac with Apple silicon, or an NVIDIA GPU with CUDA. Without one it stops as it starts and says why. Five models are exceptions: YuNet, SCRFD, Parakeet and Silero VAD always run on the CPU, and Piper does on a Mac. Intel Macs aren't supported.
 
 Use Python 3.10, which is also what JetPack 6 has. ONNX Runtime has no build for Python 3.15 yet.
 
@@ -83,6 +83,7 @@ On Linux, speaking out loud needs PortAudio: `sudo apt install libportaudio2`.
 | Reading each face | [EmotiEffLib](https://github.com/sb-ai-lab/EmotiEffLib) | `brain/networks/face_emotion.py` |
 | Putting it into words, and story ideas | [SmolLM3-3B](https://huggingface.co/ggml-org/SmolLM3-3B-GGUF), 4-bit, on [llama.cpp](https://github.com/abetlen/llama-cpp-python) | `brain/language/speech.py`, `brain/imagination/story.py` |
 | Turning what you say into text | [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | `brain/networks/parakeet.py`, `senses/ear.py` |
+| Telling speech from noise | [Silero VAD](https://github.com/snakers4/silero-vad) ([MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE)), on sherpa-onnx | `brain/networks/silero_vad.py` |
 | Speaking out loud | [Piper](https://github.com/OHF-Voice/piper1-gpl), in a voice trained on public-domain [LJ Speech](https://keithito.com/LJ-Speech-Dataset/) | `brain/networks/piper.py`, `effectors/mouth.py` |
 
 The language model never sees the picture: it only words what the other models found. Story ideas are brainstormed from Florence-2's description, checked against the picture with CLIP, then written one at a time.

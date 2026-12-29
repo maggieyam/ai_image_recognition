@@ -262,7 +262,13 @@ def test_no_audio_an_unreadable_wav_or_a_phrase_over_5_seconds_is_refused_and_ne
     assert web.brain.heard == []
 
 
-def test_a_phrase_with_no_words_heard_is_an_error_not_empty_text(web):
+def test_a_phrase_with_no_speech_in_it_comes_back_as_empty_text(web):
+    web.brain.words = None  # the brain found no speech
+    heard = listen(web, recording(1))
+    assert heard.status_code == 200 and heard.get_json() == {"text": ""}
+
+
+def test_a_phrase_with_speech_but_no_words_heard_is_an_error_not_empty_text(web):
     web.brain.words = ""
     failed = listen(web, recording(1))
     assert failed.status_code == 422 and failed.get_json()["error"]

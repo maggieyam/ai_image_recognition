@@ -216,7 +216,8 @@ def listen():
     """
     What the user said in one phrase ("audio": a 16 kHz mono 16-bit WAV, up
     to MAX_PHRASE seconds), as text: {"text": "..."}. The page adds it to the
-    message being typed. 422 if no words were heard.
+    message being typed. {"text": ""} if it has no speech in it, such as
+    noise; 422 if it has speech but no words were heard.
     """
     upload = request.files.get("audio")
     if not upload:
@@ -230,6 +231,8 @@ def listen():
     if len(samples) > MAX_PHRASE * ear.RATE:
         return jsonify(error=f"A phrase can be up to {MAX_PHRASE} seconds."), 400
     text = brain.hear(samples, ear.RATE)
+    if text is None:
+        return jsonify(text="")
     if not text:
         return jsonify(error="I didn't hear any words."), 422
     return jsonify(text=text)

@@ -742,6 +742,7 @@ async function addWords(audio) {
       const form = new FormData();
       form.append("audio", audio, "phrase.wav");
       const { text } = await post("/listen", form);
+      if (!text) return;  // no speech in it, such as noise
       const before = field.value.trimEnd();
       field.value = (before ? `${before} ${text}` : text).slice(0, MAX_MESSAGE);
     } catch (err) {

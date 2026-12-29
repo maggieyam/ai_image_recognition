@@ -51,6 +51,7 @@ class Speaker:
         Play a sound (mono) to its end, or until going() is false. All of it,
         from opening to closing, is done on the thread that calls this.
         """
+        self._find_selected()
         piece = max(1, int(rate * PIECE))
         # Leaving the "with" plays what's been written to its end (unless aborted), and closes.
         with self.sounddevice.OutputStream(samplerate=rate, channels=1, dtype=samples.dtype) as stream:
@@ -59,6 +60,16 @@ class Speaker:
                     stream.abort()  # at once, without playing what's been written
                     return
                 stream.write(samples[start : start + piece])
+
+    def _find_selected(self):
+        """
+        Use the speaker that's selected in the system's settings now. PortAudio
+        only looks that up as it starts, so it's restarted: never while a sound
+        is playing, as that would cut it off.
+        """
+        if self.sounddevice._initialized:  # it isn't if it couldn't start last time
+            self.sounddevice._terminate()
+        self.sounddevice._initialize()
 
 
 class Mouth:

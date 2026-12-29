@@ -122,15 +122,37 @@ class FakeStream:
         self.done.append("abort")
 
 
+class FakeSounddevice:
+    """sounddevice, which only finds out which speaker the system has selected when PortAudio starts."""
+
+    def __init__(self, selected="Speakers"):
+        self.selected, self.streams = selected, []  # the system's speaker, and what's been played
+        self.failing = False  # whether PortAudio fails to start
+        self._initialized = 0
+        self._initialize()
+
+    def _initialize(self):
+        if self.failing:
+            raise RuntimeError("Error initializing PortAudio")
+        self._initialized += 1
+        self.default = self.selected
+
+    def _terminate(self):
+        if not self._initialized:
+            raise RuntimeError("PortAudio not initialized")
+        assert all(stream.done[-1] == "close" for stream in self.streams), "a sound was still playing"
+        self._initialized -= 1
+
+    def OutputStream(self, **settings):
+        self.streams.append(FakeStream(**settings))
+        self.streams[-1].speaker = self.default
+        return self.streams[-1]
+
+
 def play(samples, going):
-    streams = []
-
-    def output_stream(**settings):
-        streams.append(FakeStream(**settings))
-        return streams[-1]
-
-    Speaker(types.SimpleNamespace(OutputStream=output_stream)).play(samples, 1000, going)
-    (stream,) = streams
+    sounddevice = FakeSounddevice()
+    Speaker(sounddevice).play(samples, 1000, going)
+    (stream,) = sounddevice.streams
     return stream
 
 
@@ -155,6 +177,26 @@ def quiet(lips):
     while lips.talking() and time.monotonic() < deadline:
         time.sleep(0.01)
     return not lips.talking()
+
+
+def test_each_sound_comes_from_the_speaker_selected_in_the_system_when_it_starts():
+    sounddevice = FakeSounddevice(selected="AirPods")
+    speaker, samples = Speaker(sounddevice), np.zeros(100, dtype=np.int16)
+    speaker.play(samples, 1000, going=lambda: True)
+    sounddevice.selected = "Mac Studio Speakers"
+    speaker.play(samples, 1000, going=lambda: True)
+    assert [stream.speaker for stream in sounddevice.streams] == ["AirPods", "Mac Studio Speakers"]
+
+
+def test_it_speaks_again_after_portaudio_couldnt_start():
+    sounddevice, samples = FakeSounddevice(), np.zeros(100, dtype=np.int16)
+    lips = Mouth(Speaker(sounddevice))
+    sounddevice.failing = True
+    lips.say([(samples, 1000)])
+    assert quiet(lips) and not sounddevice.streams
+    sounddevice.failing = False
+    lips.say([(samples, 1000)])
+    assert quiet(lips) and len(sounddevice.streams) == 1
 
 
 def test_its_talking_until_the_last_thing_has_been_said():

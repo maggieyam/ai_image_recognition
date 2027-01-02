@@ -59,8 +59,8 @@ class FakeBrain:
             self.said_aloud.append(text)
         return bool(self.mouth)
 
-    def talking(self):
-        return bool(self.said_aloud) and not self.hushed
+    def talking_changes(self, every):
+        yield from (False, True, None, False)
 
     def hush(self):
         self.hushed += 1
@@ -281,7 +281,7 @@ def test_without_a_speaker_the_app_has_no_mouth_and_everything_is_in_text(web):
     assert web.brain.mouth is None
     page = web.app.test_client().get("/").get_data(as_text=True)
     assert 'id="voice"' not in page and 'id="text"' not in page  # nothing to choose: it's all text
-    assert web.app.test_client().get("/speaking").get_json() == {"speaking": False}
+    assert web.app.test_client().get("/speaking").status_code == 204  # so the page doesn't ask again
     spoke = web.app.test_client().post("/speak", json={"text": "I saw a grey cat."})
     assert spoke.get_json() == {"aloud": False}
 
@@ -331,9 +331,15 @@ def test_what_the_user_asks_to_hear_is_said_out_loud_and_a_hush_stops_it(web):
     client = web.app.test_client()
     spoke = client.post("/speak", json={"text": " I saw a grey cat. "})
     assert spoke.get_json() == {"aloud": True} and web.brain.said_aloud == ["I saw a grey cat."]
-    assert client.get("/speaking").get_json() == {"speaking": True}
     assert client.post("/hush").status_code == 204 and web.brain.hushed == 1
-    assert client.get("/speaking").get_json() == {"speaking": False}
+
+
+def test_the_page_is_told_when_the_app_starts_and_stops_speaking(web):
+    web.brain.mouth = "a mouth"
+    told = web.app.test_client().get("/speaking")
+    assert told.mimetype == "text/event-stream"
+    # The line with no change in it is a comment, which the page never sees.
+    assert told.get_data(as_text=True) == "data: false\n\ndata: true\n\n:\n\ndata: false\n\n"
 
 
 @pytest.mark.parametrize("text", [None, "", "   ", 7, "a" * 1001])

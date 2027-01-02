@@ -645,19 +645,19 @@ const PAUSE = 0.5;     // seconds of quiet that end a phrase
 const LONGEST = 3;     // seconds a phrase can last
 const LEAD = 0.3;      // seconds kept from before the first sound, so its start isn't cut
 const QUIET = 0.01;    // loudness (root mean square, of 1) below which it's quiet
-const ASK = 200;       // milliseconds between asking whether the app is speaking
+const TAIL = 0.2;      // seconds still dropped once the app stops speaking: its last sound is heard a little later
 const RECORDER = `registerProcessor("recorder", class extends AudioWorkletProcessor {
   process([input]) { if (input[0]) this.port.postMessage(input[0].slice()); return true; }
 });`;
 
-let listening = null;  // while recording: { stream, context, unsorted, phrase, loudness, voiced, quiet, pending }
+let listening = null;  // while recording: { stream, context, events, speaking, tail, phrase, loudness, voiced, quiet, pending }
 let hearing = Promise.resolve();  // phrases go to /listen one at a time, in order
 
 async function startTalking() {
   const talk = $("talk");
   talk.setAttribute("aria-pressed", "true");
-  // unsorted: samples that may still turn out to be the app's own words
-  const recording = { unsorted: [], phrase: [], loudness: [], voiced: false, quiet: 0, pending: [], send: true };
+  // speaking: whether the app is; not known yet, so as if it was. tail: samples still to drop since it stopped
+  const recording = { speaking: true, tail: 0, phrase: [], loudness: [], voiced: false, quiet: 0, pending: [] };
   listening = recording;
   try {
     recording.stream = await navigator.mediaDevices.getUserMedia({
@@ -669,9 +669,12 @@ async function startTalking() {
     URL.revokeObjectURL(url);
     if (listening !== recording) return stopStream(recording);
     const node = new AudioWorkletNode(recording.context, "recorder");
-    node.port.onmessage = ({ data }) => { if (listening === recording) recording.unsorted.push(...data); };
+    node.port.onmessage = ({ data }) => { if (listening === recording) hearUser(recording, data); };
+    recording.events = new EventSource("/speaking");
+    recording.events.onmessage = ({ data }) => appSpeaks(recording, data === "true");
+    // If the server can't say, no: sending it a phrase then shows the error.
+    recording.events.onerror = () => appSpeaks(recording, false);
     recording.context.createMediaStreamSource(recording.stream).connect(node);
-    hearUser(recording);
   } catch (err) {
     if (listening === recording) stopTalking(false);
     stopStream(recording);
@@ -682,30 +685,21 @@ async function startTalking() {
 function stopStream(recording) {
   recording.stream?.getTracks().forEach((track) => track.stop());
   recording.context?.close();
+  recording.events?.close();
 }
 
-// Until recording stops, pass on what the microphone hears, except while the
-// app speaks. Samples wait in `unsorted` until the app is known to have been
-// silent both before and after them.
-async function hearUser(recording) {
-  let spoke = true;  // not known yet, so as if it was
-  for (;;) {
-    const stopped = listening !== recording;
-    if (stopped && !recording.send) return;
-    const heard = recording.unsorted.length;  // before asking
-    const speaking = await appSpeaking();
-    if (speaking) endPhrase(recording, recording.loudness.length);  // what you said before it spoke
-    if (speaking || spoke) recording.unsorted = [];
-    else hearSamples(recording, recording.unsorted.splice(0, heard));
-    spoke = speaking;
-    if (stopped) return endPhrase(recording, recording.loudness.length);
-    await sleep(ASK);
-  }
+// The app tells the page when it starts and stops speaking.
+function appSpeaks(recording, speaking) {
+  if (speaking && !recording.speaking) endPhrase(recording, recording.loudness.length);  // what you said before it spoke
+  if (!speaking && recording.speaking) recording.tail = TAIL * RATE;
+  recording.speaking = speaking;
 }
 
-// If the server can't be asked, no: sending it the phrase then shows the error.
-async function appSpeaking() {
-  try { return (await (await fetch("/speaking")).json()).speaking; } catch { return false; }
+// Pass on what the microphone hears, except while the app speaks.
+function hearUser(recording, samples) {
+  if (recording.speaking) return;
+  if (recording.tail > 0) recording.tail -= samples.length;
+  else hearSamples(recording, samples);
 }
 
 // Stop recording; with `send`, the phrase still being said goes to /listen too.
@@ -714,8 +708,8 @@ function stopTalking(send = true) {
   if (!recording) return;
   listening = null;
   $("talk").setAttribute("aria-pressed", "false");
-  recording.send = send;  // by hearUser, once it knows whose words the last ones are
   stopStream(recording);
+  if (send) endPhrase(recording, recording.loudness.length);
 }
 
 // Samples from the microphone, cut into frames, and the frames into phrases.

@@ -6,9 +6,11 @@ becomes your typed message and pictures are described, in headless Chrome at
 - The real test uses the real page, server and models, and watches what the
   page asks to say out loud and to stop (nothing comes out of the speaker).
 - The mocked ones mock the server with Playwright's routes: the page is
-  rendered from web/index.html, and /analyze, /story/*, /speak, /speaking,
-  /hush and /listen answer from this file, and the microphone is a tone the
-  test switches on and off. They need no models and no pictures from data/.
+  rendered from web/index.html, and /analyze, /story/*, /speak, /hush and
+  /listen answer from this file. The routes can't fake a stream, so the page's
+  EventSource is replaced with one that says what the test tells it to. The
+  microphone is a tone the test switches on and off. They need no models and
+  no pictures from data/.
 
 Not part of the default `pytest` run (the file name doesn't start with
 "test_"). Run the mocked ones anywhere, as CI does on every PR push:
@@ -129,6 +131,17 @@ def _app_constant(name):
     raise LookupError(name)
 
 
+# The app's /speaking stream: says whether the app is speaking as it's opened, and each time the test changes it.
+SPEAKING = """window.speaking = { now: false, tell: () => {} };
+window.EventSource = class {
+    constructor() {
+        speaking.tell = () => this.onmessage({ data: JSON.stringify(speaking.now) });
+        setTimeout(speaking.tell);
+    }
+    close() { speaking.tell = () => {}; }
+}"""
+
+
 class FakeServer:
     """
     Answers the page's requests in place of app.py: the page as app.py renders
@@ -148,11 +161,15 @@ class FakeServer:
         self.replies = self.writes = 0
         self.failing = {}  # characters -> (status, error) for ideas that can't be written
         self.said = []     # what the page asked to say out loud
-        self.speaking = False  # whether the app is saying something out loud
         self.phrases = 0   # phrases the page sent to be turned into text
         self.noise = False  # whether those phrases are noise, with no words in them
+        page.add_init_script(SPEAKING)
         page.route(f"{self.ORIGIN}/**", self.answer)
         page.goto(f"{self.ORIGIN}/")
+
+    def speak(self, speaking):
+        """The app starts or stops saying something out loud."""
+        self.page.evaluate("(now) => { speaking.now = now; speaking.tell(); }", speaking)
 
     def answer(self, route):
         path = route.request.url[len(self.ORIGIN):]
@@ -176,8 +193,6 @@ class FakeServer:
         if path == "/speak":
             self.said.append(json.loads(route.request.post_data)["text"])
             return route.fulfill(json={"aloud": True})
-        if path == "/speaking":
-            return route.fulfill(json={"speaking": self.speaking})
         if path == "/listen":
             self.phrases += 1
             return route.fulfill(json={"text": "" if self.noise else f"Phrase {self.phrases}."})
@@ -397,7 +412,7 @@ def test_the_start_screen_shows_the_app_name_once_in_the_top_bar(fake):
 
 def test_what_the_app_says_out_loud_isnt_typed_into_the_message_and_what_you_say_after_it_is(fake, microphone):
     page = fake.page
-    fake.speaking = True
+    fake.speak(True)
     press_talk(page, on=True)
     microphone.hear(True, 1)
     microphone.hear(False, 1)  # longer than the pause that ends a phrase
@@ -405,8 +420,7 @@ def test_what_the_app_says_out_loud_isnt_typed_into_the_message_and_what_you_say
     assert page.get_by_role("textbox", name="Message").input_value() == ""
     assert page.locator("#replies .err").count() == 0
 
-    fake.speaking = False
-    page.wait_for_event("response", lambda r: r.url.endswith("/speaking") and not r.json()["speaking"])
+    fake.speak(False)
     microphone.hear(True, 1)
     microphone.hear(False, 1)
     wait_for_message(page, "Phrase 1.")
@@ -414,23 +428,58 @@ def test_what_the_app_says_out_loud_isnt_typed_into_the_message_and_what_you_say
 
 def test_a_short_word_said_right_after_the_app_stops_speaking_is_typed(fake, microphone):
     page = fake.page
-    fake.speaking = True
+    fake.speak(True)
     press_talk(page, on=True)
     microphone.hear(False, 1)
-    fake.speaking = False
-    page.wait_for_event("response", lambda r: r.url.endswith("/speaking") and not r.json()["speaking"])
+    fake.speak(False)
     microphone.hear(True, 0.3)
     microphone.hear(False, 1)  # longer than the pause that ends a phrase
     wait_for_message(page, "Phrase 1.")
+
+
+def test_the_last_of_the_apps_words_heard_just_after_it_stops_speaking_isnt_typed(fake, microphone):
+    page = fake.page
+    fake.speak(True)
+    press_talk(page, on=True)
+    microphone.hear(True, 1)
+    page.evaluate("""() => {
+        microphone.loudness.setValueAtTime(0, microphone.context.currentTime + 0.05);
+        speaking.now = false;
+        speaking.tell();
+    }""")
+    microphone.hear(False, 1)  # longer than the pause that ends a phrase
+    assert fake.phrases == 0
 
 
 def test_what_you_say_just_before_the_app_starts_speaking_is_typed_while_it_speaks(fake, microphone):
     page = fake.page
     press_talk(page, on=True)
     microphone.hear(True, 1)
-    fake.speaking = True
+    fake.speak(True)
     microphone.hear(True, 1)
     wait_for_message(page, "Phrase 1.")
+
+
+def test_what_you_say_after_the_app_hasnt_answered_for_10_seconds_is_typed(fake, microphone):
+    page, unanswered = fake.page, []
+    press_talk(page, on=True)
+    microphone.hear(False, 1)
+    page.route("**/*", lambda route: unanswered.append(route))
+    microphone.hear(False, 10)
+    page.unroute("**/*")
+    for route in unanswered:
+        fake.answer(route)
+    microphone.hear(True, 1)
+    microphone.hear(False, 1)  # longer than the pause that ends a phrase
+    wait_for_message(page, "Phrase 1.")
+
+
+def test_the_app_is_asked_nothing_while_talk_is_on_and_you_say_nothing(fake, microphone):
+    page, asked = fake.page, []
+    press_talk(page, on=True)
+    page.on("request", lambda request: asked.append(request.url))
+    microphone.hear(False, 2)
+    assert asked == []
 
 
 def test_pressing_talk_again_types_the_phrase_still_being_said(fake, microphone):

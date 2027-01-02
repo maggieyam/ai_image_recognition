@@ -80,7 +80,8 @@ class Mouth:
         # Goes up at each hush: anything queued before it is never said.
         self.hushes = 0
         self.unsaid = 0  # things being said or waiting to be, since the last hush
-        self.lock = threading.Lock()  # held to change the two counts above
+        # Held to change the two counts above, and notified each time they change.
+        self.lock = threading.Condition()
         self.thread = threading.Thread(target=self._speak, daemon=True)
         self.thread.start()
 
@@ -92,17 +93,32 @@ class Mouth:
         """
         with self.lock:
             self.unsaid += 1
+            self.lock.notify_all()
             self.waiting.put((self.hushes, sounds))
 
     def talking(self):
         """Whether it's saying something, or about to."""
         return self.unsaid > 0
 
+    def talking_changes(self, every):
+        """
+        Whether it's talking: as it is now, then each time that changes, for
+        as long as anyone listens. None after `every` seconds without a change.
+        """
+        told = None
+        while True:
+            with self.lock:
+                changed = self.lock.wait_for(lambda: self.talking() != told, every)
+                if changed:
+                    told = self.talking()
+            yield told if changed else None
+
     def hush(self):
         """Stop mid-word, and drop everything still waiting to be said. Doesn't wait for the sound to stop."""
         with self.lock:
             self.hushes += 1
             self.unsaid = 0
+            self.lock.notify_all()
 
     def close(self):
         """Hush for good, and wait until the speaker is no longer in use."""
@@ -131,3 +147,4 @@ class Mouth:
             with self.lock:
                 if going():  # otherwise a hush has already taken it off the count
                     self.unsaid -= 1
+                    self.lock.notify_all()

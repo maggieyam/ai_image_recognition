@@ -17,6 +17,9 @@ MAX_MESSAGE = 1000
 # longer than about 3 s.
 MAX_PHRASE = 5
 MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anything longer
+# Seconds between the signs of life sent to a page that's listening for whether
+# the app is speaking: sending one is how the app finds out the page has closed.
+SIGN_OF_LIFE = 5
 MAX_UPLOAD = 16 * 1024 * 1024  # bytes per request; the page never sends a bigger file
 MAX_PICKED = 5  # photos of a known person taught at a time, as the page lets you pick
 MAX_NAME_LENGTH = 100  # characters in a known person's name
@@ -278,8 +281,20 @@ def speak():
 
 @app.get("/speaking")
 def speaking():
-    """Whether something is being said out loud. The page asks often, to know when to offer to stop it."""
-    return jsonify(speaking=brain.talking())
+    """
+    Tells the page whether something is being said out loud, as server-sent
+    events: "true" or "false" now, then each time that changes, until the page
+    stops listening. With no mouth, a 204, which tells it not to ask again.
+    """
+    if brain.mouth is None:
+        return "", 204
+
+    def events():
+        for talking in brain.talking_changes(SIGN_OF_LIFE):
+            # A line starting with ":" is a comment, which the page never sees.
+            yield ":\n\n" if talking is None else f"data: {json.dumps(talking)}\n\n"
+
+    return Response(events(), mimetype="text/event-stream")
 
 
 @app.post("/hush")

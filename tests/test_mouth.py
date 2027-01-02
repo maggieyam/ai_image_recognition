@@ -214,6 +214,27 @@ def test_its_talking_until_the_last_thing_has_been_said():
     assert quiet(lips)
 
 
+def test_it_tells_whoever_listens_whether_its_talking_and_each_time_that_changes():
+    speaker = FakeSpeaker()
+    lips = Mouth(speaker)
+    changes = lips.talking_changes(WAIT)
+    assert next(changes) is False
+    lips.say([("I saw a cat.", 22050)])
+    assert next(changes) is True
+    speaker.heard(1)
+    speaker.finish.set()
+    assert next(changes) is False
+    lips.say([("It looks happy.", 22050)])
+    assert next(changes) is True
+    lips.hush()
+    assert next(changes) is False
+
+
+def test_it_says_nothing_changed_after_a_while_so_a_listener_thats_gone_is_noticed():
+    changes = Mouth(FakeSpeaker()).talking_changes(0.01)
+    assert [next(changes) for _ in range(3)] == [False, None, None]
+
+
 def test_a_hush_ends_its_talking_at_once_without_miscounting_what_comes_next():
     speaker = FakeSpeaker()
     lips = Mouth(speaker)

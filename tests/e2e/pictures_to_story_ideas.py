@@ -1,7 +1,7 @@
 """
-End-to-end tests for the chat, where typed messages are answered, what you say
-becomes your typed message and pictures are described, in headless Chrome at
-1280 px.
+End-to-end tests for the chat, where typed messages are answered, with or
+without pictures, what you say becomes your typed message and pictures are
+described, in headless Chrome at 1280 px.
 
 - The real test uses the real page, server and models, and watches what the
   page asks to say out loud and to stop (nothing comes out of the speaker).
@@ -315,7 +315,7 @@ def tiles(page):
 
 def names(page):
     """The file name shown for each reply's picture, in order."""
-    return page.eval_on_selector_all("#replies .sent [data-name], #replies .sent .name",
+    return page.eval_on_selector_all("#replies .reply .sent [data-name], #replies .reply .sent .name",
                                      "els => els.map((e) => e.dataset.name ?? e.textContent)")
 
 
@@ -338,6 +338,19 @@ def describe_chosen(page, replies, count, timeout=PICTURE_SECONDS):
         timeout=timeout * 1000 * count)
 
 
+def send(page, text, paths, timeout):
+    """Paste `paths`, type `text`, press Send and wait for the answer. Returns your sent message."""
+    paste(page, paths)
+    page.get_by_role("textbox", name="Message").fill(text)
+    page.get_by_role("button", name="Send", exact=True).click()
+    message = page.locator("#replies .mine").last
+    assert message.inner_text().strip() == text
+    assert message.get_by_role("img").count() == len(paths)
+    assert tiles(page) == [] and page.get_by_role("textbox", name="Message").input_value() == ""
+    page.wait_for_function("() => !document.getElementById('add-pictures').disabled", timeout=timeout * 1000)
+    return message
+
+
 def said(texts):
     """`texts` as words, however they were cut up to be said."""
     return " ".join(texts).split()
@@ -346,7 +359,7 @@ def said(texts):
 # ---- Core test: real ----
 
 @real
-def test_e1_a_typed_message_is_answered_and_pictures_added_in_the_chat_are_described_in_order_and_said_with_voice_on(
+def test_e1_pictures_are_described_in_order_when_asked_by_button_or_message_and_other_messages_get_one_app_reply(
     forget, page, speaker
 ):
     first, second = PICTURES[:2]
@@ -400,6 +413,22 @@ def test_e1_a_typed_message_is_answered_and_pictures_added_in_the_chat_are_descr
         stop.click()
     assert page.get_by_role("button", name="Voice", exact=True).is_visible()
     assert speaker.hushes == hushes + 1
+
+    # Send both pictures with a message asking to describe them: one sent message, then the same replies, in order.
+    replies = page.locator("#replies .reply")
+    sent_before, app_messages_before = mine.count(), app_messages.count()
+    described = send(page, "Describe the image", [first, second], 2 * PICTURE_SECONDS)
+    assert mine.count() == sent_before + 1 and app_messages.count() == app_messages_before
+    assert replies.count() == 4
+    for n in (0, 1):
+        assert errors(page, n + 2) == [] and reply_words(page, n + 2) == reply_words(page, n)
+        assert replies.nth(n + 2).bounding_box()["y"] > described.bounding_box()["y"]
+
+    # Send a picture with a message asking for something else: one sent message, then one app reply, no picture's.
+    send(page, "What's the capital of France?", [first], PICTURE_SECONDS)
+    assert mine.count() == sent_before + 2
+    assert app_messages.count() == app_messages_before + 1 and replies.count() == 4
+    assert app_messages.last.locator(".err").count() == 0 and app_messages.last.inner_text().strip()
 
 
 # ---- Mocked ----

@@ -84,6 +84,8 @@
   #replies > .bubble { width:fit-content; margin-bottom:10px; }  /* the app's own messages, outside a picture's reply */
   .mine { width:fit-content; max-width:556px; margin:0 0 10px auto; padding:10px 18px; border-radius:18px 18px 4px 18px;
           background:var(--mine); color:var(--on-mine); white-space:pre-wrap; overflow-wrap:anywhere; }  /* your messages */
+  .mine .pictures { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }  /* sent with it, above its text */
+  .mine .sent { width:160px; height:112px; color:var(--text); }
   .bubble p { margin:0; }
   .bubble p + p { margin-top:8px; }
   .reason { font-size:13px; }
@@ -256,7 +258,7 @@
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const MAX_PICKED = 5;  // pictures described at a time
-const MAX_UPLOAD = {{ max_upload }};  // bytes the server takes per picture
+const MAX_UPLOAD = {{ max_upload }};  // bytes the server takes per request
 const TOO_BIG = `That file is too large (${Math.round(MAX_UPLOAD / 1024 / 1024)}MB max).`;  // as the server says it
 const CANT_SEE = "I can't recognize this picture, so it won't inspire a story.";
 
@@ -345,10 +347,7 @@ if (voice) voice.onclick = () => switchVoice(!voiceOn);
 
 // An error, as an app message in the chat, said too if Voice is on and `aloud`.
 function showError(message, aloud = true) {
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  bubble.innerHTML = `<p class="err">${esc(message)}</p>`;
-  $("replies").append(bubble);
+  appMessage(`<p class="err">${esc(message)}</p>`);
   follow();
   if (aloud) say([message]);
 }
@@ -453,6 +452,7 @@ function follow() {
 const SECTIONS = ["saw", "feelings", "i_feel", "story_intention"];
 
 class Reply {
+  // number: the picture's, shown above the reply; none if it already shows in the message it was sent with
   constructor(picture, number) {
     this.picture = picture;  // { file, url, id } as picked
     this.file = null;        // what was sent, shrunk; brainstorming sends it again
@@ -460,7 +460,7 @@ class Reply {
     this.ok = false;         // described to the end
     this.el = document.createElement("div");
     this.el.className = "reply";
-    this.el.innerHTML = `<div class="sent">${pictureHtml(picture, `Picture ${number}`)}</div>`
+    this.el.innerHTML = (number ? `<div class="sent">${pictureHtml(picture, `Picture ${number}`)}</div>` : "")
       + `<div class="bubble"><p class="say caption thinking" data-part="saw">Looking at the picture…</p>`
       + `<p class="say" data-part="feelings" hidden></p><p class="say" data-part="i_feel" hidden></p></div>`
       + `<div class="choices" hidden><div class="chips" data-part="moods"></div>`
@@ -496,6 +496,17 @@ class Reply {
     } catch (err) {
       this.fail(err.message, streamed);
     }
+  }
+
+  // Show a reply that came whole, in the answer to a message; `file` is the picture as it was sent.
+  receive(file, events) {
+    this.file = file;
+    let words = false;
+    for (const event of events) {
+      if (event.error) return this.fail(event.error, words);
+      words = this.show(event) || words;
+    }
+    this.ok = true;
   }
 
   // One event of the stream; true if it had words.
@@ -559,7 +570,8 @@ const pickable = (group) => group.querySelectorAll(".chip").forEach((c) => c.onc
 class Collection {
   constructor() {
     this.replies = [];
-    this.busy = false;  // describing: no more pictures, no brainstorming, idea writing waits
+    // Describing, or answering a message with pictures: no more pictures, no brainstorming, idea writing waits.
+    this.busy = false;
   }
 
   async describe(pictures) {
@@ -584,6 +596,17 @@ class Collection {
     }
   }
 
+  // The replies to a message's pictures, in order, shown where `waiting` is.
+  receive(pictures, files, replies, waiting) {
+    replies.forEach((events, i) => {
+      const reply = new Reply(pictures[i]);
+      this.replies.push(reply);
+      waiting.before(reply.el);
+      reply.receive(files[i], events);
+    });
+    this.choose(this.newestOk());
+  }
+
   newestOk() { return this.replies.findLast((reply) => reply.ok) || null; }
 
   // Only `reply` offers moods and genres, and the brainstorm button once it's done.
@@ -596,35 +619,73 @@ class Collection {
 }
 
 // ---- Typed messages ----
-// Yours shows at once, on the right; the app's reply follows it, said too if
-// Voice is on. Each message is answered on its own, and sent only once the
-// one before it has its reply, so replies stay in order.
+// Yours shows at once, on the right, with the pictures in the message box; the
+// app's answer follows it, said too if Voice is on: a reply for each picture,
+// or one that says what the app can do. Each message is answered on its own,
+// and sent only once the one before it has its answer, so they stay in order.
 let answering = Promise.resolve();
 function sendMessage() {
   const text = $("message").value.trim();
   if (!text) return;
   $("message").value = "";
+  const pictures = takePicked();
   const mine = document.createElement("div");
   mine.className = "mine";
   mine.textContent = text;
+  if (pictures.length) {
+    mine.insertAdjacentHTML("afterbegin", `<div class="pictures">${pictures.map((picture, i) =>
+      `<div class="sent">${pictureHtml(picture, `Picture ${i + 1}`)}</div>`).join("")}</div>`);
+  }
   $("replies").append(mine);
+  let waiting = null;  // shown until a message with pictures is answered
+  if (pictures.length) {
+    collection.busy = true;
+    showButtons();
+    waiting = appMessage(`<p class="thinking">Looking at the picture…</p>`);
+  }
   following = true;
   follow();
-  answering = answering.then(() => answer(text));
+  answering = answering.then(() => answer(text, pictures, waiting));
 }
 
-async function answer(text) {
+async function answer(text, pictures, waiting) {
+  if (waiting) $("replies").append(waiting);  // below the answers to the messages before it
   try {
-    const { reply } = await post("/chat", { text });
-    const bubble = document.createElement("div");
-    bubble.className = "bubble";
-    bubble.innerHTML = `<p class="say">${esc(reply)}</p>`;
-    $("replies").append(bubble);
-    follow();
-    say([reply]);
+    const form = new FormData(), files = [];
+    form.append("text", text);
+    for (const picture of pictures) {
+      const file = await shrink(picture.file, true);
+      files.push(file);
+      form.append("file", file);
+      form.append("id", await picture.id);
+    }
+    if (files.reduce((bytes, file) => bytes + file.size, 0) > MAX_UPLOAD) throw new Error(TOO_BIG);  // never sent
+    const { reply, replies } = await post("/chat", form);
+    if (replies) {
+      collection.receive(pictures, files, replies, waiting);
+    } else {
+      appMessage(`<p class="say">${esc(reply)}</p>`);
+      say([reply]);
+    }
   } catch (err) {
     showError(`I couldn't answer that. ${err.message}`);
+  } finally {
+    if (waiting) {
+      waiting.remove();
+      collection.busy = false;
+      showButtons();
+    }
+    follow();
   }
+}
+
+// A message from the app, outside a picture's reply, at the end of the chat.
+function appMessage(html) {
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.innerHTML = html;
+  $("replies").append(bubble);
+  return bubble;
 }
 
 // ---- Talk: what you say becomes your typed message ----
@@ -973,7 +1034,7 @@ document.addEventListener("keydown", (e) => {
   $("add").focus();
 });
 
-let picked = [];  // { file, url, id } for each picture added, before describing them; id is a promise
+let picked = [];  // { file, url, id } for each picture added, before they're sent; id is a promise
 
 function addPictures(files) {
   files = [...files];
@@ -1001,15 +1062,20 @@ function showTray() {
   $("tray").hidden = $("describe").hidden = !n;
 }
 
-// Describe the pictures added, below the replies already in the chat.
-function describeTray() {
-  if (collection.busy || !picked.length) return;
+// The pictures in the message box, taken out of it.
+function takePicked() {
   const pictures = picked;
   picked = [];
   $("too-many").hidden = true;
-  if (voiceOn) hush();  // about the last pictures
   showTray();
-  collection.describe(pictures);
+  return pictures;
+}
+
+// Describe the pictures added, below the replies already in the chat.
+function describeTray() {
+  if (collection.busy || !picked.length) return;
+  if (voiceOn) hush();  // about the last pictures
+  collection.describe(takePicked());
 }
 
 // ---- Adding a known person ----

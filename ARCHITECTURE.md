@@ -7,7 +7,8 @@ senses/          eye.py                    takes in the picture; no model, no un
                  ear.py                    takes in what the user said; no model, no understanding
 effectors/       mouth.py                  says things through the speaker; no model, no language
 brain/
-  workspace.py                             what the brain has in mind about one picture
+  workspace.py                             what the brain has in mind about one picture,
+                                           or one typed message and its pictures
   ability.py                               what every ability looks like, and running them in turn
   brain.py                                 loads the networks, lists the abilities
   networks/                                the models, each loaded once; gpu.py picks the GPU they run

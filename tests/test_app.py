@@ -18,7 +18,8 @@ class FakeBrain:
         self.mouth, self.voice, self.said_aloud, self.hushed = mouth, voice, [], 0
         self.language_model = language_model
         self.taught, self.memory_fails = [], False
-        self.asked, self.chat_busy, self.reply = [], False, "I describe pictures: add one with the + button."
+        self.asked, self.chat_busy = [], False
+        self.answered = {"reply": "I describe pictures: add one with the + button."}
         self.heard, self.words = [], "Describe my picture."
 
     def remember_person(self, name, images):
@@ -34,11 +35,11 @@ class FakeBrain:
             raise RuntimeError("a model crashed")
         yield {"saw": "I saw a grey cat."}
 
-    def answer(self, text):
+    def answer(self, text, pictures):
         if self.chat_busy:
             raise Busy
-        self.asked.append(text)
-        return self.reply
+        self.asked.append((text, pictures))
+        return self.answered
 
     def hear(self, samples, rate):
         self.heard.append((samples, rate))
@@ -189,36 +190,82 @@ def test_the_page_is_told_when_the_brain_is_busy_with_another_story(web):
     assert busy.status_code == 503 and "busy" in busy.get_json()["error"]
 
 
+def chat(web, text, files=(), ids=()):
+    data = {"file": [(file, f"picture-{n}.jpg") for n, file in enumerate(files)], "id": list(ids)}
+    if text is not None:
+        data["text"] = text
+    return web.app.test_client().post("/chat", data=data)
+
+
 def test_a_typed_message_is_answered_by_the_brain(web):
-    answered = web.app.test_client().post("/chat", json={"text": " Can you write me a poem? "})
+    answered = chat(web, " Can you write me a poem? ")
     assert answered.status_code == 200
     assert answered.get_json() == {"reply": "I describe pictures: add one with the + button."}
-    assert web.brain.asked == ["Can you write me a poem?"]
+    assert web.brain.asked == [("Can you write me a poem?", [])]
 
 
-def test_a_message_of_1000_characters_is_answered(web):
-    answered = web.app.test_client().post("/chat", json={"text": "a" * 1000})
-    assert answered.status_code == 200 and web.brain.asked == ["a" * 1000]
+OTHER_PICTURE_ID = PICTURE_ID[::-1]
 
 
-@pytest.mark.parametrize("sent", [None, {}, {"text": None}, {"text": 7}, {"text": ""}, {"text": "   "},
-                                  {"text": "a" * 1001}])
-def test_an_empty_or_too_long_message_is_refused_with_its_reason_and_never_reaches_the_brain(web, sent):
-    refused = web.app.test_client().post("/chat", json=sent)
+def test_a_messages_pictures_reach_the_brain_in_order_and_each_ones_reply_comes_back(web):
+    replies = [[{"saw": "I saw a cat."}, {"done": True}], [{"saw": "I saw a dog."}, {"done": True}]]
+    web.brain.answered = {"replies": replies}
+    answered = chat(web, "Describe these", [picture(), picture()], [PICTURE_ID, OTHER_PICTURE_ID])
+    assert answered.status_code == 200 and answered.get_json() == web.brain.answered
+    ((text, pictures),) = web.brain.asked
+    assert text == "Describe these" and [p["picture_id"] for p in pictures] == [PICTURE_ID, OTHER_PICTURE_ID]
+    assert all(p["image"].size == (40, 30) and p["looking_at"] for p in pictures)
+
+
+def test_a_messages_picture_that_cant_be_read_keeps_its_place_and_the_others_go_on(web):
+    answered = chat(web, "Describe these", [io.BytesIO(b"not a picture"), picture()], [PICTURE_ID, OTHER_PICTURE_ID])
+    assert answered.status_code == 200
+    ((_, (unreadable, readable)),) = web.brain.asked
+    assert unreadable is None and readable["picture_id"] == OTHER_PICTURE_ID
+
+
+def test_a_message_of_1000_characters_with_5_pictures_is_answered(web):
+    answered = chat(web, "a" * 1000, [picture() for _ in range(5)], [PICTURE_ID] * 5)
+    assert answered.status_code == 200
+    ((text, pictures),) = web.brain.asked
+    assert text == "a" * 1000 and len(pictures) == 5
+
+
+@pytest.mark.parametrize("text", [None, "", "   ", "a" * 1001])
+def test_an_empty_or_too_long_message_is_refused_with_its_reason_and_never_reaches_the_brain(web, text):
+    refused = chat(web, text, [picture()], [PICTURE_ID])
     assert refused.status_code == 400 and refused.get_json()["error"]
+    assert web.brain.asked == []
+
+
+@pytest.mark.parametrize("pictures, ids", [
+    (6, [PICTURE_ID] * 6),  # more than 5 pictures
+    (2, [PICTURE_ID]),  # a missing id
+    (1, ["../" + PICTURE_ID[3:]]),  # a malformed one
+])
+def test_a_message_with_too_many_pictures_or_a_bad_id_is_refused_and_never_reaches_the_brain(web, pictures, ids):
+    refused = chat(web, "Describe these", [picture() for _ in range(pictures)], ids)
+    assert refused.status_code == 400 and refused.get_json()["error"]
+    assert web.brain.asked == []
+
+
+def test_a_message_whose_pictures_are_over_the_upload_limit_together_is_refused_with_its_reason(web):
+    half = [io.BytesIO(b"x" * (8 * 1024 * 1024)) for _ in range(2)]
+    refused = chat(web, "Describe these", half, [PICTURE_ID, OTHER_PICTURE_ID])
+    assert refused.status_code == 413 and refused.get_json() == {"error": "That file is too large (16MB max)."}
     assert web.brain.asked == []
 
 
 def test_a_message_the_language_model_is_too_busy_for_is_told_so_not_as_the_story_writer(web):
     web.brain.chat_busy = True
-    busy = web.app.test_client().post("/chat", json={"text": "Hello"})
+    busy = chat(web, "Hello")
     assert busy.status_code == 503 and busy.get_json()["error"]
     assert "story writer" not in busy.get_json()["error"]
 
 
 def test_a_message_the_language_model_gives_no_reply_to_is_an_error_not_an_empty_reply(web):
-    web.brain.reply = ""
-    failed = web.app.test_client().post("/chat", json={"text": "Hello"})
+    web.brain.answered = {"reply": ""}
+    failed = chat(web, "Hello")
     assert failed.status_code == 422 and failed.get_json()["error"]
 
 

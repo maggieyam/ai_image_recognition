@@ -4,7 +4,7 @@ import re
 
 from flask import Flask, Response, jsonify, render_template, request, stream_with_context
 
-from brain.brain import GENRES, MAX_IDEAS, MOODS, Brain, Busy
+from brain.brain import FAILED, GENRES, MAX_IDEAS, MOODS, UNREADABLE, Brain, Busy
 from effectors import mouth
 from senses import ear, eye
 
@@ -21,7 +21,7 @@ MAX_SPOKEN = 1000  # characters said out loud per request; the page splits anyth
 # the app is speaking: sending one is how the app finds out the page has closed.
 SIGN_OF_LIFE = 5
 MAX_UPLOAD = 16 * 1024 * 1024  # bytes per request; the page never sends a bigger file
-MAX_PICKED = 5  # photos of a known person taught at a time, as the page lets you pick
+MAX_PICKED = 5  # pictures sent with a message, or photos of a known person taught, at a time, as the page lets you pick
 MAX_NAME_LENGTH = 100  # characters in a known person's name
 # A picture's id: the SHA-256 of its file, which the page works out when it's
 # added. Only its form is checked (the server gets a shrunk copy), which also
@@ -64,13 +64,18 @@ def _read_image():
     try:
         return eye.see(upload.stream), None
     except eye.Unreadable:
-        return None, (jsonify(error="That file isn't a readable image."), 400)
+        return None, (jsonify(error=UNREADABLE), 400)
 
 
 def _read_picture_id(picture_id):
     if not isinstance(picture_id, str) or not PICTURE_ID.fullmatch(picture_id):
         return jsonify(error="That picture came without its id. Add it again."), 400
     return None
+
+
+def _stimulus(image, picture_id):
+    """A picture from the page, as the brain perceives it: it can't tell it's a picture by looking."""
+    return {"image": image, "looking_at": "a picture the user showed you", "picture_id": picture_id}
 
 
 def _read_mood(mood):
@@ -128,15 +133,13 @@ def analyze():
     def lines():
         # Once streaming has started, errors can't change the status code.
         try:
-            # Coming from the page, it's a picture; the brain can't tell that by looking.
             # The brain remembers the picture under its id, before the reply is done.
-            stimulus = {"image": image, "looking_at": "a picture the user showed you", "picture_id": picture_id}
-            for event in brain.perceive(**stimulus):
+            for event in brain.perceive(**_stimulus(image, picture_id)):
                 yield json.dumps(event) + "\n"
             yield json.dumps({"done": True}) + "\n"
         except Exception:
             app.logger.exception("analyze failed")
-            yield json.dumps({"error": "Something went wrong on the server. Please try again."}) + "\n"
+            yield json.dumps({"error": FAILED}) + "\n"
 
     return Response(stream_with_context(lines()), mimetype="application/x-ndjson")
 
@@ -195,23 +198,42 @@ def story_write():
 @app.post("/chat")
 def chat():
     """
-    The app's reply to a message the user typed: {"text": "..."}, only this
-    message, as replies only point to what the app can do. Answers
-    {"reply": "..."}; 422 if the language model gives no reply, 503 if a story
-    keeps it too long.
+    The app's answer to a message the user typed ("text") and up to
+    MAX_PICKED pictures sent with it ("file" and "id", once for each, in
+    order). Each message is answered on its own. A message that asks to
+    describe the pictures gets {"replies": [[...], ...]}: for each, the events
+    /analyze sends, in a list, which ends with {"error": ...} if it failed or
+    can't be read. Any other gets {"reply": "..."}, which says what the app
+    can do; 422 if the language model gives none. 503 if a story keeps the
+    language model too long.
     """
-    text = (request.get_json(silent=True) or {}).get("text")
-    if not isinstance(text, str) or not text.strip():
+    text = request.form.get("text", "").strip()
+    uploads, ids = request.files.getlist("file"), request.form.getlist("id")
+    if not text:
         return jsonify(error="Type a message first."), 400
     if len(text) > MAX_MESSAGE:
         return jsonify(error=f"A message can be up to {MAX_MESSAGE} characters."), 400
+    if len(uploads) > MAX_PICKED:
+        return jsonify(error=f"You can add up to {MAX_PICKED} pictures at a time."), 400
+    if len(ids) < len(uploads):
+        ids.append(None)  # a missing id, refused below
+    for picture_id in ids:
+        if error := _read_picture_id(picture_id):
+            return error
+
+    pictures = []
+    for upload, picture_id in zip(uploads, ids):
+        try:
+            pictures.append(_stimulus(eye.see(upload.stream), picture_id))
+        except eye.Unreadable:
+            pictures.append(None)
     try:
-        reply = brain.answer(text.strip())
+        answer = brain.answer(text, pictures)
     except Busy:
         return jsonify(error="I'm busy writing a story. Try again in a minute."), 503
-    if not reply:
+    if answer.get("reply") == "":
         return jsonify(error="I had no reply. Please try again."), 422
-    return jsonify(reply=reply)
+    return jsonify(answer)
 
 
 @app.post("/listen")
@@ -316,7 +338,7 @@ def writer_busy(_):
 
 @app.errorhandler(500)
 def server_error(_):
-    return jsonify(error="Something went wrong on the server. Please try again."), 500
+    return jsonify(error=FAILED), 500
 
 
 if __name__ == "__main__":

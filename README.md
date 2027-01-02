@@ -4,12 +4,12 @@ Find out what's in a picture. Upload images or paste a screenshot, and get a sho
 
 ## How to use
 
-The page is a chat. It opens with a message saying what the app can do. Type a message and press **Send** (or Enter), and the app answers; for now it only points you to describing pictures.
+The page is a chat. It opens with a message saying what the app can do. Type a message and press **Send** (or Enter), and the app answers. Pictures in the message box go with it: ask it to describe them, and each gets its reply. Anything else you ask, it only says what it can do and how to ask.
 
 To speak your message instead, press **Talk**, the microphone next to the message field, and allow the browser to use the microphone. What you say is added to the field as you talk, a phrase at a time. While the app is speaking out loud, it doesn't listen, so its own words aren't added. Press Talk again to stop, then Send. It stops by itself once the message is 1000 characters long.
 
 1. Paste or drop pictures anywhere on the page, or press **+** and **Add pictures**. Up to 5 at a time sit in the message box: remove any you don't want.
-2. Press **Describe images**. Each picture gets its own reply in the chat, in order, a part at a time: what it saw, how the people in the picture look (if there are any), how the picture makes it feel, with its top three moods, and an offer to write you a story. On a laptop the first part takes about 15 seconds. A picture it has described before gets the same reply at once, not a part at a time, unless the people it knows have changed since. Pictures you describe later are added below. Reloading the page clears everything.
+2. Press **Describe images**, or send a message asking for it. Each picture gets its own reply in the chat, in order, a part at a time: what it saw, how the people in the picture look (if there are any), how the picture makes it feel, with its top three moods, and an offer to write you a story. On a laptop the first part takes about 15 seconds. Replies to a message come whole, once every picture in it is done. A picture it has described before gets the same reply at once, not a part at a time, unless the people it knows have changed since. Pictures you describe later are added below. Reloading the page clears everything.
 3. Optionally pick a mood and a genre on the newest reply and click **Brainstorm story ideas** for 1–3 short story pitches, from the newest picture. They show in tabs beside the chat, each saying whether it's Waiting…, Writing…, Ready or Failed (with the reason). Expect about half a minute, plus 15–30 seconds per idea. Story ideas stay until you brainstorm again.
 
 The app's words always show in the chat, errors included. **Voice**, the sound-wave button next to the message box, also says them out loud: turn it on and it speaks what comes next, not what's already been said. While it's on, the button reads **Stop**: press it to turn Voice off, and it stops mid-word.
